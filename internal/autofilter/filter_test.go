@@ -49,14 +49,14 @@ func TestAllows(t *testing.T) {
 		{"allow adult", Filter{AllowAdult: true}, Title{Adult: true, Genres: []string{"Drama"}}, true},
 	}
 	india := Filter{Countries: Rule{Exclude: []string{"IN"}}}
-	if !india.BlocksCountry([]string{"in"}) {
+	if !india.BlocksCountry(Title{Countries: []string{"in"}}) {
 		t.Error("excluded country was not blocked")
 	}
-	if india.BlocksCountry(nil) {
+	if india.BlocksCountry(Title{}) {
 		t.Error("unknown country was blocked")
 	}
 	onlyUS := Filter{Countries: Rule{Include: []string{"US"}}}
-	if !onlyUS.BlocksCountry([]string{"IN"}) {
+	if !onlyUS.BlocksCountry(Title{Countries: []string{"IN"}}) {
 		t.Error("country outside the include list was kept")
 	}
 	for _, c := range cases {
@@ -92,6 +92,53 @@ func TestAllowsFetchesOnlyWhenItMatters(t *testing.T) {
 		})
 		if fetched != c.fetch || got != c.want {
 			t.Errorf("%s: fetched %v allowed %v", c.name, fetched, got)
+		}
+	}
+}
+
+func TestCountryExceptions(t *testing.T) {
+	f := Filter{Countries: Rule{Exclude: []string{"IN", "KR"}}, CountryExceptions: []string{"netflix"}}
+	title := func(country string, madeFor ...string) Title {
+		return Title{Genres: []string{"Drama"}, Countries: []string{country}, MadeFor: append([]string{}, madeFor...)}
+	}
+	if f.BlocksCountry(title("KR", "netflix")) || !f.BlocksCountry(title("KR", "prime_video")) || !f.BlocksCountry(title("KR")) {
+		t.Error("the exception did not decide")
+	}
+	if !f.Allows(title("KR", "netflix"), nil) || f.Allows(title("KR"), nil) {
+		t.Error("trending does not follow the exception")
+	}
+	// An exception is not an include list: it does not drop what other services made.
+	if !f.Allows(title("US", "hulu"), nil) || !f.Allows(title("US"), nil) {
+		t.Error("the exception dropped a title from another country")
+	}
+	fetched := false
+	unknown := Title{Genres: []string{"Drama"}, Countries: []string{"KR"}}
+	if !f.Allows(unknown, func() Title { fetched = true; return title("KR", "netflix") }) || !fetched {
+		t.Error("who made a title was not looked up")
+	}
+	f.Genres.Exclude = []string{"Drama"}
+	if f.Allows(title("KR", "netflix"), nil) {
+		t.Error("the exception overrode the genre rule")
+	}
+}
+
+func TestFilmMadeFor(t *testing.T) {
+	cases := []struct {
+		name string
+		in   []Release
+		want string
+	}{
+		{"straight to one service", []Release{{4, "Netflix"}, {4, "Netflix"}}, "netflix"},
+		{"after a festival and a few cinemas", []Release{{1, "Busan"}, {2, ""}, {4, "Netflix"}}, "netflix"},
+		{"spelling", []Release{{4, "Disney +"}, {4, "Disney+ Hotstar"}}, "disney_plus"},
+		{"licensed after cinemas", []Release{{3, ""}, {4, "Netflix"}}, ""},
+		{"first on another service", []Release{{4, "Netflix"}, {4, "Zee5"}}, ""},
+		{"rental store", []Release{{4, "iTunes / Apple TV"}}, ""},
+		{"no named release", []Release{{4, ""}}, ""},
+	}
+	for _, c := range cases {
+		if got := FilmMadeFor(c.in); got == nil || strings.Join(got, ",") != c.want {
+			t.Errorf("%s: got %q", c.name, got)
 		}
 	}
 }
@@ -163,7 +210,7 @@ func TestSaveAndLoad(t *testing.T) {
 		t.Fatalf("%+v", view)
 	}
 
-	body := `{"allow_adult":false,"countries":{"include":[],"exclude":["kr"]},"networks":{"include":["netflix"],"exclude":[]}}`
+	body := `{"allow_adult":false,"countries":{"include":[],"exclude":["kr"]},"networks":{"include":["netflix"],"exclude":[]},"country_exceptions":["Netflix"]}`
 	res, err := http.Post(srv.URL+"/panel/auto-filter", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -173,13 +220,15 @@ func TestSaveAndLoad(t *testing.T) {
 		t.Fatal(res.Status)
 	}
 	f := Load(path)
-	if len(f.Genres.Include) != 0 || f.Countries.Exclude[0] != "KR" || f.Networks.Include[0] != "netflix" {
+	if len(f.Genres.Include) != 0 || f.Countries.Exclude[0] != "KR" || f.Networks.Include[0] != "netflix" ||
+		len(f.CountryExceptions) != 1 || f.CountryExceptions[0] != "netflix" {
 		t.Fatalf("%+v", f)
 	}
 
 	for _, bad := range []string{
 		`{"countries":{"include":["XX"]}}`,
 		`{"networks":{"include":["nope"]}}`,
+		`{"country_exceptions":["nope"]}`,
 		`{"languages":{"include":["ko"],"exclude":["KO"]}}`,
 		`{"genres":{"include":["a,b"]}}`,
 	} {

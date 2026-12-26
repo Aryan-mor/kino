@@ -96,9 +96,9 @@ type Indexer struct {
 	// requested reports titles somebody asked for, which the country filter spares.
 	requested func(ctx context.Context, tmdb int, episode bool) (bool, error)
 
-	// countries names the countries of a TMDB film or series. countryEnv is the settings file
-	// the auto-add filter is read from. Together they keep an excluded country out of the library.
-	countries  func(ctx context.Context, tmdb int, episode bool) ([]string, error)
+	// origin tells where a TMDB film or series comes from. countryEnv is the settings file the
+	// auto-add filter is read from. Together they keep an excluded country out of the library.
+	origin     func(ctx context.Context, tmdb int, episode bool) (autofilter.Title, error)
 	countryEnv string
 	// KeepListed applies the country filter to new files only. Titles that are in the library stay.
 	KeepListed bool
@@ -111,9 +111,9 @@ type Indexer struct {
 func (x *Indexer) SetSettings(envPath string) { x.settings = envPath }
 
 // SetCountryFilter keeps titles whose country the auto-add filter excludes out of the library.
-// lookup names the countries of a title. envPath is the settings file, read again on every pass.
-func (x *Indexer) SetCountryFilter(lookup func(ctx context.Context, tmdb int, episode bool) ([]string, error), envPath string) {
-	x.countries = lookup
+// lookup tells where a title comes from. envPath is the settings file, read again on every pass.
+func (x *Indexer) SetCountryFilter(lookup func(ctx context.Context, tmdb int, episode bool) (autofilter.Title, error), envPath string) {
+	x.origin = lookup
 	x.countryEnv = envPath
 }
 
@@ -751,39 +751,47 @@ func (x *Indexer) isRequested(ctx context.Context, tmdb int, episode bool) (bool
 // wrongCountry reports that a new file belongs to an excluded country and nobody asked for it.
 // A lookup that fails lets the file in.
 func (x *Indexer) wrongCountry(ctx context.Context, f media.File, tmdb int, episode bool) bool {
-	keep, err := x.isRequested(ctx, tmdb, episode)
+	unwanted, err := x.unwanted(ctx, tmdb, episode)
 	if err != nil {
-		x.log.Warn("cannot read who asked for a title", "message", f.MessageID, "tmdb", tmdb, "err", err)
+		x.log.Warn("cannot apply the country rule", "message", f.MessageID, "tmdb", tmdb, "err", err)
 		return false
 	}
-	if keep {
-		return false
-	}
-	blocked, err := x.countryBlocked(ctx, tmdb, episode)
-	if err != nil {
-		x.log.Warn("cannot read country", "message", f.MessageID, "tmdb", tmdb, "err", err)
-		return false
-	}
-	if blocked {
+	if unwanted {
 		x.log.Info("skipped excluded country", "message", f.MessageID, "tmdb", tmdb, "file", f.FileName)
 	}
-	return blocked
+	return unwanted
+}
+
+// unwanted reports that a title's country is excluded and that nobody asked for the title.
+func (x *Indexer) unwanted(ctx context.Context, tmdb int, episode bool) (bool, error) {
+	blocked, err := x.countryBlocked(ctx, tmdb, episode)
+	if err != nil {
+		return false, fmt.Errorf("read the country: %w", err)
+	}
+	if !blocked {
+		return false, nil
+	}
+	asked, err := x.isRequested(ctx, tmdb, episode)
+	if err != nil {
+		return false, fmt.Errorf("read who asked for it: %w", err)
+	}
+	return !asked, nil
 }
 
 // countryBlocked reports that this title's country is excluded. Unknown and unset filters pass.
 func (x *Indexer) countryBlocked(ctx context.Context, tmdb int, episode bool) (bool, error) {
-	if x.personal || x.countries == nil || x.countryEnv == "" || tmdb <= 0 {
+	if tmdb <= 0 || !x.hasCountryRule() {
 		return false, nil
 	}
-	f := autofilter.Load(x.countryEnv)
-	if f.Countries.Empty() {
-		return false, nil
-	}
-	codes, err := x.countries(ctx, tmdb, episode)
+	origin, err := x.origin(ctx, tmdb, episode)
 	if err != nil {
 		return false, err
 	}
-	return f.BlocksCountry(codes), nil
+	return autofilter.Load(x.countryEnv).BlocksCountry(origin), nil
+}
+
+func (x *Indexer) hasCountryRule() bool {
+	return !x.personal && x.origin != nil && x.countryEnv != "" && !autofilter.Load(x.countryEnv).Countries.Empty()
 }
 
 // qualitySkip reports that this file is outside the sizes chosen in the settings file. A picture
@@ -897,52 +905,17 @@ func (x *Indexer) markPixels(ctx context.Context, rewind bool) error {
 
 // dropExcluded removes titles already in the catalog whose country is now excluded.
 func (x *Indexer) dropExcluded(ctx context.Context) error {
-	if x.personal || x.KeepListed || x.countries == nil || x.countryEnv == "" {
+	if x.KeepListed {
 		return nil
 	}
-	if autofilter.Load(x.countryEnv).Countries.Empty() {
-		return nil
-	}
-	all, err := x.cat.All(ctx)
+	titles, _, err := x.Excluded(ctx)
 	if err != nil {
 		return err
 	}
-	asked := map[string]bool{}
-	blocked := map[string]bool{}
-	for _, f := range all {
-		if strings.HasPrefix(f.RelPath, "Music/") || strings.HasPrefix(f.RelPath, "Home/") {
-			continue
-		}
-		p := naming.Parse(f.FileName, f.Caption)
-		if f.Kept || p.TMDBID <= 0 {
-			continue
-		}
-		key := "m"
-		if p.Episode {
-			key = "e"
-		}
-		key += strconv.Itoa(p.TMDBID)
-		if keep, err := x.isRequested(ctx, p.TMDBID, p.Episode); err != nil {
-			x.log.Warn("cannot read who asked for a title", "message", f.MessageID, "tmdb", p.TMDBID, "err", err)
-		} else if keep {
-			continue
-		}
-		if !asked[key] {
-			no, err := x.countryBlocked(ctx, p.TMDBID, p.Episode)
-			if err != nil {
-				x.log.Warn("cannot read country", "message", f.MessageID, "tmdb", p.TMDBID, "err", err)
-				continue
-			}
-			asked[key] = true
-			blocked[key] = no
-		}
-		if !blocked[key] {
-			continue
-		}
-		if err := x.remove(ctx, f); err != nil {
+	for _, t := range titles {
+		if err := x.removeTitle(ctx, t); err != nil {
 			return err
 		}
-		x.log.Info("removed excluded country", "message", f.MessageID, "tmdb", p.TMDBID, "file", f.FileName)
 	}
 	return nil
 }

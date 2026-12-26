@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Aryan-mor/kino/internal/autofilter"
 	"github.com/Aryan-mor/kino/internal/catalog"
 	"github.com/Aryan-mor/kino/internal/library"
 	"github.com/Aryan-mor/kino/internal/media"
@@ -193,11 +194,11 @@ func TestSyncLeavesOutAnExcludedCountry(t *testing.T) {
 	if err := os.WriteFile(env, []byte("AUTO_FILTER_EXCLUDE_COUNTRIES=\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r.idx.SetCountryFilter(func(_ context.Context, tmdb int, _ bool) ([]string, error) {
+	r.idx.SetCountryFilter(func(_ context.Context, tmdb int, _ bool) (autofilter.Title, error) {
 		if tmdb == 7 {
-			return []string{"IN"}, nil
+			return india, nil
 		}
-		return []string{"US"}, nil
+		return autofilter.Title{Countries: []string{"US"}}, nil
 	}, env)
 	r.src.video(1, "Heat.1995.mkv", "tmdb 603")
 	r.src.video(2, "Biker.2026.mkv", "tmdb 7")

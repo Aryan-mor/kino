@@ -530,7 +530,7 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 			base := (&seerr.Server{}).URL()
 			seerrRoot := filepath.Join(cfg.DataDir, "seerr")
 			places := &seerr.Places{Base: base, Key: key}
-			idx.SetCountryFilter(places.Codes, envPath)
+			idx.SetCountryFilter(places.Origin, envPath)
 			keep := &seerr.Wanted{Base: base, Key: key, Root: seerrRoot}
 			idx.SetRequested(keep.Keep)
 			seerrScanLib = seerrScan(base, key, log)

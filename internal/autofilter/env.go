@@ -21,6 +21,7 @@ const (
 	KeyExcludeLanguages = "AUTO_FILTER_EXCLUDE_LANGUAGES"
 	KeyNetworks         = "AUTO_FILTER_NETWORKS"
 	KeyExcludeNetworks  = "AUTO_FILTER_EXCLUDE_NETWORKS"
+	KeyCountryExcept    = "AUTO_FILTER_COUNTRY_EXCEPT_NETWORKS"
 
 	legacyAllowAdult    = "TRENDING_ALLOW_ADULT"
 	legacyGenres        = "TRENDING_GENRES"
@@ -59,6 +60,8 @@ func FromLookup(lookup func(string) (string, bool)) Filter {
 		Countries:  Rule{Include: list(KeyCountries, ""), Exclude: list(KeyExcludeCountries, "")},
 		Languages:  Rule{Include: list(KeyLanguages, ""), Exclude: list(KeyExcludeLanguages, "")},
 		Networks:   Rule{Include: list(KeyNetworks, ""), Exclude: list(KeyExcludeNetworks, "")},
+
+		CountryExceptions: list(KeyCountryExcept, ""),
 	}
 }
 
@@ -76,6 +79,7 @@ func (f Filter) Env() map[string]string {
 		KeyExcludeLanguages: join(f.Languages.Exclude),
 		KeyNetworks:         join(f.Networks.Include),
 		KeyExcludeNetworks:  join(f.Networks.Exclude),
+		KeyCountryExcept:    join(f.CountryExceptions),
 	}
 }
 
@@ -108,6 +112,11 @@ func (f Filter) Clean() (Filter, error) {
 	if f.Networks, err = cleanRule("network", f.Networks, networks, strings.ToLower); err != nil {
 		return Filter{}, err
 	}
+	except, err := cleanRule("network", Rule{Include: f.CountryExceptions}, networks, strings.ToLower)
+	if err != nil {
+		return Filter{}, err
+	}
+	f.CountryExceptions = except.Include
 	return f, nil
 }
 
