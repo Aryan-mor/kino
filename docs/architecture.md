@@ -124,6 +124,21 @@ wants it. The event in a rule says at which step the action belongs. `playback.f
 - Filters are not rules. Leaving out a country or a picture size is decided before a file enters the catalog.
 - The settings API has `GET`, `POST` and `DELETE /panel/rules`. `POST` replaces the whole list.
 
+### Watching together
+
+`internal/syncplay` is Jellyfin's SyncPlay without HTTP: groups with a queue, a position and the states idle,
+waiting, paused and playing. `internal/jfapi/syncplay.go` maps the routes to it.
+
+- A group plays once every member has reported that it is ready. The command to play names a moment that lies
+  ahead, twice the slowest ping and at least half a second, so all of them start together. Apps learn how far
+  their clock is off from `/GetUtcTime`.
+- A report about an entry that is not current any more is answered with the present queue and changes nothing.
+  When a video ends, every device asks for the next entry, and only the first one is heard.
+- Messages go out over the socket of each device (`internal/jfapi/sockets.go`). Sending never waits. A device
+  that lets 128 messages pile up loses its connection.
+- A device without a connection leaves its group after 15 seconds, and an empty group is gone. Groups are in
+  memory only, so a restart ends them.
+
 ### MCP server and terminal commands
 
 Both are clients of the running service. They never open its databases, so there is one place that checks

@@ -165,6 +165,7 @@ message and what to do. Everything else in this file is optional detail.
 - Collections: administrators make them in an app, and films of one TMDB collection are grouped by themselves
 - Quick Connect: sign a TV in with a six-digit code instead of a password
 - Apps on the home network find the server by themselves
+- Watch together: several devices play, pause and seek at the same moment, in apps that support Jellyfin's SyncPlay
 - Skip intro and credits, from the named chapters of MKV files
 - The next episode is read ahead before the present one ends
 - Daily backup, on by default, of the library index, users and watched state to your own channel, restored by itself on a new computer

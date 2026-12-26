@@ -106,7 +106,7 @@ func (s *Server) userDTO(u User) map[string]any {
 			"BlockedMediaFolders": []string{}, "BlockedChannels": []string{}, "RemoteClientBitrateLimit": 0,
 			"AuthenticationProviderId": "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider",
 			"PasswordResetProviderId":  "Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider",
-			"SyncPlayAccess":           "None",
+			"SyncPlayAccess":           createsAndJoins,
 		},
 	}
 }
@@ -161,10 +161,12 @@ func (s *Server) sessionDTO(u User, d Device) map[string]any {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.RevokeToken(r.Context(), sessionOf(r).Token); err != nil {
+	token := sessionOf(r).Token
+	if err := s.store.RevokeToken(r.Context(), token); err != nil {
 		s.fail(w, err)
 		return
 	}
+	s.together.Drop(token)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/events"
 	"github.com/Aryan-mor/kino/internal/extsubs"
 	"github.com/Aryan-mor/kino/internal/media"
+	"github.com/Aryan-mor/kino/internal/syncplay"
 )
 
 // Streamer reads the files of the library. *gateway.FileServer does.
@@ -72,6 +73,9 @@ type Server struct {
 	imageBase string
 	log       *slog.Logger
 	handler   http.Handler
+	// together holds the groups that watch at the same time, and sockets reaches their devices.
+	together *syncplay.Manager
+	sockets  *sockets
 	// changeCheck is how often sockets look for library changes. Tests shorten it.
 	changeCheck time.Duration
 }
@@ -99,6 +103,7 @@ func New(ctx context.Context, o Options) (*Server, error) {
 
 		changeCheck: changeCheck,
 	}
+	s.startSyncPlay(syncPlayGrace)
 	s.handler = s.routes()
 	return s, nil
 }
@@ -116,6 +121,7 @@ func (s *Server) routes() http.Handler {
 	open(s.handlePublicInfo, "GET /system/info/public")
 	open(handleBranding, "GET /branding/configuration")
 	open(noContent, "GET /branding/css", "GET /branding/css.css")
+	open(handleTime, "GET /getutctime")
 	open(answer(true), "GET /quickconnect/enabled")
 	open(s.handleQuickStart, "POST /quickconnect/initiate", "GET /quickconnect/initiate")
 	open(s.handleQuickState, "GET /quickconnect/connect")
@@ -187,8 +193,8 @@ func (s *Server) routes() http.Handler {
 		"GET /shows/upcoming",
 		"GET /channels", "GET /livetv/channels", "GET /livetv/programs", "GET /livetv/programs/recommended")
 	user(answer([]struct{}{}), "GET /items/{itemid}/specialfeatures", "GET /users/{userid}/items/{itemid}/specialfeatures",
-		"GET /items/{itemid}/localtrailers", "GET /users/{userid}/items/{itemid}/localtrailers",
-		"GET /syncplay/list")
+		"GET /items/{itemid}/localtrailers", "GET /users/{userid}/items/{itemid}/localtrailers")
+	s.syncPlayRoutes(user)
 	return mux
 }
 
