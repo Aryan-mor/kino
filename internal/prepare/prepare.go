@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"github.com/Aryan-mor/kino/internal/catalog"
+	"github.com/Aryan-mor/kino/internal/events"
 	"github.com/Aryan-mor/kino/internal/extsubs"
 	"github.com/Aryan-mor/kino/internal/indexqual"
 	"github.com/Aryan-mor/kino/internal/media"
 	"github.com/Aryan-mor/kino/internal/naming"
+	"github.com/Aryan-mor/kino/internal/rules"
 	"github.com/Aryan-mor/kino/internal/subtitles"
 )
 
@@ -44,7 +46,11 @@ type Worker struct {
 	Titles func(ctx context.Context, f media.File) IDs
 	// Settings is the settings file. Picture sizes it excludes get no subtitle search.
 	Settings string
-	Log      *slog.Logger
+	// Rules says which files get a subtitle. Nil means all of them.
+	Rules *rules.Book
+	// Events hears of files no subtitle was found for. It may be nil.
+	Events *events.Bus
+	Log    *slog.Logger
 
 	failures map[int]int
 }
@@ -94,7 +100,8 @@ func (w *Worker) one(ctx context.Context, f media.File) error {
 			return err
 		}
 	}
-	if w.Resolver == nil || f.SubtitleOutcome != "" || !indexqual.LoadKeepsFile(w.Settings, f) {
+	if w.Resolver == nil || f.SubtitleOutcome != "" || !indexqual.LoadKeepsFile(w.Settings, f) ||
+		!w.Rules.Wants(rules.FindSubtitle, f) {
 		return nil
 	}
 	return w.findSubtitle(ctx, f)
@@ -131,7 +138,13 @@ func (w *Worker) findSubtitle(ctx context.Context, f media.File) error {
 		}
 	}
 	w.Log.Info("subtitle checked", "message", f.MessageID, "outcome", res.Outcome)
-	return w.Catalog.SetSubtitleOutcome(ctx, f.MessageID, res.Outcome)
+	if err := w.Catalog.SetSubtitleOutcome(ctx, f.MessageID, res.Outcome); err != nil {
+		return err
+	}
+	if res.Outcome == subtitles.OutcomeNotFound {
+		w.Events.Publish(events.Event{Name: events.SubtitleMissing, File: f})
+	}
+	return nil
 }
 
 func (w *Worker) resolve(ctx context.Context, f media.File) (subtitles.Result, error) {
@@ -162,6 +175,7 @@ func (w *Worker) meta(ctx context.Context, f media.File) subtitles.Meta {
 		MessageID: f.MessageID, Title: p.Title, Year: p.Year, Season: p.Season, Episode: p.Number,
 		FileName: f.FileName, Caption: f.Caption, URL: w.StreamURL(f.MessageID),
 		TMDB: p.TMDBID, Quality: subtitles.FileQuality(f.FileName, f.Caption),
+		NoTranslation: !w.Rules.Wants(rules.TranslateSubtitle, f),
 		BeginPin: func() func() {
 			end := w.Window.BeginProbe(f.MessageID)
 			return func() { end() }

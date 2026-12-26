@@ -14,6 +14,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/catalog"
 	"github.com/Aryan-mor/kino/internal/config"
 	"github.com/Aryan-mor/kino/internal/discovery"
+	"github.com/Aryan-mor/kino/internal/events"
 	"github.com/Aryan-mor/kino/internal/extsubs"
 	"github.com/Aryan-mor/kino/internal/gateway"
 	"github.com/Aryan-mor/kino/internal/indexer"
@@ -22,6 +23,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/managed"
 	"github.com/Aryan-mor/kino/internal/media"
 	"github.com/Aryan-mor/kino/internal/prepare"
+	"github.com/Aryan-mor/kino/internal/rules"
 	"github.com/Aryan-mor/kino/internal/seerrapi"
 	"github.com/Aryan-mor/kino/internal/setup"
 	"github.com/Aryan-mor/kino/internal/subtitles"
@@ -65,6 +67,8 @@ type builtin struct {
 	titles *tmdb.Client
 	// indexer is set once the service has started, which is after the panel is served.
 	indexer atomic.Pointer[indexer.Indexer]
+	events  *events.Bus
+	rules   *rules.Book
 }
 
 func builtinCredentialsFile(cfg config.Config) string {
@@ -80,7 +84,7 @@ func openBuiltin(ctx context.Context, cfg config.Config, cat, homeCat *catalog.C
 	if err != nil {
 		return nil, fmt.Errorf("open the user database: %w", err)
 	}
-	b := &builtin{store: store}
+	b := &builtin{store: store, events: events.New(log)}
 	if err := b.start(ctx, cfg, cat, homeCat, pool, streams, log); err != nil {
 		store.Close()
 		return nil, err
@@ -96,6 +100,12 @@ func (b *builtin) start(ctx context.Context, cfg config.Config, cat, homeCat *ca
 	} else if err != nil {
 		return err
 	}
+	if b.rules, err = rules.Open(ctx, b.store.DB()); err != nil {
+		return err
+	}
+	b.events.Subscribe(ctx, func(e events.Event) {
+		log.Debug("event", "name", e.Name, "message", e.File.MessageID, "tmdb", e.TMDB, "title", e.Title)
+	})
 	b.login = jfapi.NewFirstLogin(builtinCredentialsFile(cfg), login)
 	b.subs = &extsubs.Store{
 		Dir: filepath.Join(cfg.DataDir, "subtitles"), Catalog: cat, Channel: pool, ChannelID: cfg.ChannelID,
@@ -104,12 +114,12 @@ func (b *builtin) start(ctx context.Context, cfg config.Config, cat, homeCat *ca
 	options := jfapi.Options{
 		Store: b.store, Files: []jfapi.Files{cat}, Streams: streams, Subtitles: b.subs, ChannelID: cfg.ChannelID,
 		Thumbnail: pool.Thumbnail, ImageDir: filepath.Join(cfg.DataDir, "images"), LibraryDir: cfg.LibraryDir,
-		Language: cfg.SubtitleLanguage, Log: log,
+		Language: cfg.SubtitleLanguage, Events: b.events, Log: log,
 	}
 	if homeCat != nil {
 		options.Files = append(options.Files, homeCat)
 	}
-	requests := seerrapi.Options{Accounts: b.store, Log: log}
+	requests := seerrapi.Options{Accounts: b.store, Events: b.events, Log: log}
 	titles := titleLookup(cfg)
 	b.titles = titles
 	if titles != nil {
@@ -157,6 +167,11 @@ func (b *builtin) panel(cfg config.Config, cache *blockstore.Store) setup.Mounte
 		},
 		&jfapi.Panel{Server: b.api, Login: b.login},
 		&indexer.Panel{Indexer: b.indexer.Load},
+		&rules.Panel{Book: b.rules, Ready: map[rules.Action]bool{
+			rules.FindSubtitle:      cfg.SubtitleLanguage != "",
+			rules.TranslateSubtitle: cfg.SubtitleLanguage != "" && cfg.SubtitleLanguage != "en" && cfg.SubtitlesOnline && cfg.GeminiAPIKey != "",
+			rules.ExtractSubtitles:  archivesSubtitles(cfg),
+		}},
 	}
 }
 
@@ -225,7 +240,8 @@ func (b *builtin) refreshMetadata(ctx context.Context, log *slog.Logger) {
 // preparer measures new files and finds their subtitles. ffprobe is used when it is installed.
 func (b *builtin) preparer(ctx context.Context, cfg config.Config, envPath string, cat *catalog.Catalog, pool *tgpool.Pool, users *tguser.Manager, engine *gateway.Engine, lib *library.Library, log *slog.Logger) (preparer, error) {
 	worker := &prepare.Worker{
-		Catalog: cat, Store: b.subs, Window: engine, StreamURL: lib.StreamURL, Settings: envPath, Log: log,
+		Catalog: cat, Store: b.subs, Window: engine, StreamURL: lib.StreamURL, Settings: envPath,
+		Rules: b.rules, Events: b.events, Log: log,
 		Titles: func(ctx context.Context, f media.File) prepare.IDs {
 			id, imdb := b.api.TitleIDs(ctx, f)
 			return prepare.IDs{TMDB: id, IMDb: imdb}

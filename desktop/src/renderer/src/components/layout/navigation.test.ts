@@ -19,7 +19,7 @@ it("groups every screen", () => {
   expect(labels(FULL)).toEqual([
     ["General", "Overview", "Requests", "Home videos"],
     ["Telegram storage", "Channel", "Bots", "Sources", "Mirrors", "Shared library"],
-    ["Media and automation", "Subtitles", "Auto-add filter", "Upload pace", "Local files"],
+    ["Media and automation", "Subtitles", "Auto-add filter", "Rules", "Upload pace", "Local files"],
     ["System", "Users", "Accounts", "Logs", "Settings"],
   ]);
 });

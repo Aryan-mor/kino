@@ -118,6 +118,8 @@ type Service struct {
 	// Subtitles is true when this installation prepares subtitles. A post then starts as
 	// "subtitles" and becomes "ready" when that is done. Otherwise it is ready at once.
 	Subtitles bool
+	// Extracts reports whether the rules want the subtitles of a file prepared. Nil means every file.
+	Extracts func(media.File) bool
 	// DeleteOriginals is the fallback when the catalog has no switch yet.
 	DeleteOriginals bool
 	// Window is how many empty ids end a walk. Zero uses one batch, which is what the indexer's

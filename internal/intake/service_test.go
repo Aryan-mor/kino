@@ -598,6 +598,20 @@ func TestOnePassTakesUpOnlyAFewFiles(t *testing.T) {
 	}
 }
 
+// Nothing prepares the subtitles of a file the rules leave out, so its post must not wait for them.
+func TestAPostTheRulesLeaveOutIsReadyAtOnce(t *testing.T) {
+	w := newWorld()
+	w.put(film(10, 1000, "The Matrix (1999).mkv", ""))
+	svc := newInstall(t, w, 11, newKey(t))
+	svc.Subtitles = true
+	svc.Extracts = func(media.File) bool { return false }
+	passes(t, 4, svc)
+	all := posts(w)
+	if len(all) != 1 || !sign.IsReady(all[0].File.Caption) {
+		t.Fatalf("posts = %+v", all)
+	}
+}
+
 // With subtitles on, a post is not ready until they are done, and only one installation does them.
 func TestSubtitlesStatusAndClaim(t *testing.T) {
 	w := newWorld()

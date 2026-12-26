@@ -2,6 +2,7 @@ import http from "node:http";
 import * as backup from "./backup.js";
 import * as panel from "./data.js";
 import * as requests from "./requests.js";
+import * as rules from "./rules.js";
 import * as setup from "./setup.js";
 import * as users from "./users.js";
 
@@ -11,6 +12,7 @@ const reads = {
   ...setup.reads,
   ...users.reads,
   ...backup.reads,
+  ...rules.reads,
 };
 const changes = {
   ...panel.changes,
@@ -18,6 +20,7 @@ const changes = {
   ...setup.changes,
   ...users.changes,
   ...backup.changes,
+  ...rules.changes,
 };
 
 const CODE = "0".repeat(32);
@@ -63,7 +66,9 @@ const answerFor = async (request, { pathname, searchParams }, isFirstStart) => {
     return { status: 200, body };
   }
   if (request.method === "DELETE") {
-    return { status: 200, body: users.removeUser(pathname) ?? requests.removeRequest(pathname) };
+    const body =
+      users.removeUser(pathname) ?? rules.resetRules(pathname) ?? requests.removeRequest(pathname);
+    return { status: 200, body };
   }
   const read = reads[pathname] ?? requests.seasonsFor(pathname);
   return read

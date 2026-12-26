@@ -14,6 +14,7 @@ import (
 
 	"github.com/Aryan-mor/kino/internal/autofilter"
 	"github.com/Aryan-mor/kino/internal/catalog"
+	"github.com/Aryan-mor/kino/internal/events"
 	"github.com/Aryan-mor/kino/internal/idscan"
 	"github.com/Aryan-mor/kino/internal/indexqual"
 	"github.com/Aryan-mor/kino/internal/library"
@@ -88,6 +89,8 @@ type Indexer struct {
 	signed Signed
 	fmu    sync.RWMutex
 
+	// Events hears of every file that enters the library. It may be nil.
+	Events *events.Bus
 	// OnStrm runs after a .strm file is written. Nil does nothing.
 	OnStrm func(ctx context.Context)
 	// OnLibraryChange runs after a title leaves the catalog or library. Nil does nothing.
@@ -440,7 +443,7 @@ func (x *Indexer) add(ctx context.Context, f media.File) error {
 		rel = p.RelPath(f.MessageID, "tg"+strconv.Itoa(f.MessageID))
 	}
 	f.RelPath = rel
-	if err := x.cat.Put(ctx, f); err != nil {
+	if err := x.put(ctx, f); err != nil {
 		return err
 	}
 	if _, err := x.lib.WriteStrm(rel, f.MessageID); err != nil {
@@ -455,6 +458,22 @@ func (x *Indexer) add(ctx context.Context, f media.File) error {
 		}
 	}
 	x.log.Info("file added", "message", f.MessageID, "path", rel)
+	return nil
+}
+
+// put stores a file and says so when it was not there before.
+func (x *Indexer) put(ctx context.Context, f media.File) error {
+	_, err := x.cat.Get(ctx, f.MessageID)
+	fresh := errors.Is(err, catalog.ErrNotFound)
+	if err != nil && !fresh {
+		return err
+	}
+	if err := x.cat.Put(ctx, f); err != nil {
+		return err
+	}
+	if fresh {
+		x.Events.Publish(events.Event{Name: events.FileAdded, File: f})
+	}
 	return nil
 }
 
@@ -548,7 +567,7 @@ func (x *Indexer) addHome(ctx context.Context, f media.File) error {
 		rel = homePath(f, " tg"+strconv.Itoa(f.MessageID)+".strm")
 	}
 	f.RelPath = rel
-	if err := x.cat.Put(ctx, f); err != nil {
+	if err := x.put(ctx, f); err != nil {
 		return err
 	}
 	if _, err := x.lib.WriteStrm(rel, f.MessageID); err != nil {
@@ -574,7 +593,7 @@ func (x *Indexer) addHomeImage(ctx context.Context, f media.File) error {
 	}
 	rel := homePath(f, ext)
 	f.RelPath = rel
-	if err := x.cat.Put(ctx, f); err != nil {
+	if err := x.put(ctx, f); err != nil {
 		return err
 	}
 	if err := x.lib.WriteBytes(rel, data); err != nil {
@@ -617,7 +636,7 @@ func (x *Indexer) addMusic(ctx context.Context, f media.File) error {
 		stem = "Audio"
 	}
 	f.RelPath = path.Join("Music", naming.Sanitize(stem)+" tg"+strconv.Itoa(f.MessageID)+".strm")
-	if err := x.cat.Put(ctx, f); err != nil {
+	if err := x.put(ctx, f); err != nil {
 		return err
 	}
 	if err := x.cat.MarkProbed(ctx, f.MessageID, time.Now()); err != nil {

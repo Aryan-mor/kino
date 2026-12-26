@@ -94,6 +94,8 @@ type Meta struct {
 	TMDB int
 	// Quality is the picture size, such as 1080p. Empty means it is not known.
 	Quality string
+	// NoTranslation leaves a video without a subtitle when none was found.
+	NoTranslation bool
 }
 
 // Result is the outcome for one video. Text is set only for OutcomeOnline.
@@ -212,7 +214,7 @@ func (r *Resolver) savedSources(ctx context.Context, m Meta, q Query, seconds in
 }
 
 func (r *Resolver) translate(ctx context.Context, m Meta, q Query) (*SubFile, string, error) {
-	if r.Gemini == nil || r.Language == "" || r.Language == "en" {
+	if r.Gemini == nil || r.Language == "" || r.Language == "en" || m.NoTranslation {
 		return nil, "", nil
 	}
 	episode := m.Season > 0 && m.Episode > 0

@@ -102,6 +102,27 @@ episodes from the library paths the indexer chose. Two files of one film become 
 - **No `.strm` files** are written without an external Jellyfin. Their paths stay the names in the catalog, and
   the catalog tells whether a folder is still in use.
 
+### Events and rules
+
+`internal/events` tells the parts of the service what happened in the others: `file.added`,
+`subtitle.missing`, `playback.finished` and `request.approved`. Each is published once, after the change is
+saved. Publishing never waits: a subscriber that is 256 events behind misses the next one. Events are not
+stored, because the catalog is what remembers open work.
+
+`internal/rules` holds which built-in action is done for which files. **Rules are asked, not run by an
+event.** The workers in `prepare` and `subarchive` find open files in the catalog and ask whether a rule
+wants them. So a restart in the middle loses nothing, and a file a rule leaves out stays open until a rule
+wants it. The event in a rule says at which step the action belongs. `playback.finished` and
+`request.approved` have no action yet.
+
+- The rules are one row in `kino.db`, so the backup has them. Without the row, every action is done for every
+  file, as before there were rules. An empty list means that nothing is done.
+- With an external Jellyfin there is no `kino.db`, and the same workers run without rules.
+- A track in a language that is left out is not extracted. A file with no other track counts as done, because
+  its post in a shared library has to become ready.
+- Filters are not rules. Leaving out a country or a picture size is decided before a file enters the catalog.
+- The settings API has `GET`, `POST` and `DELETE /panel/rules`. `POST` replaces the whole list.
+
 The rest of this file about `.strm` files, probing and Jellyfin's caches is about an external Jellyfin.
 
 ## Measured Jellyfin behaviour

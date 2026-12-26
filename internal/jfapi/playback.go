@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Aryan-mor/kino/internal/events"
 	"github.com/Aryan-mor/kino/internal/extsubs"
 )
 
@@ -162,19 +163,25 @@ func (s *Server) handleReport(started bool) http.HandlerFunc {
 			return
 		}
 		if !report.Failed {
-			total := s.runtimeTicks(n)
+			total, finished := s.runtimeTicks(n), false
 			err := s.store.UpdatePlayState(r.Context(), sessionOf(r).User.ID, []string{n.ID}, func(p *PlayState) {
 				p.LastPlayed = time.Now()
 				if started {
 					p.PlayCount++
 				}
 				if report.Position != nil {
+					before := p.Played
 					p.moveTo(*report.Position, total)
+					finished = p.Played && !before
 				}
 			})
 			if err != nil {
 				s.fail(w, err)
 				return
+			}
+			if finished {
+				played, _ := n.version(normalID(report.SourceID))
+				s.opts.Events.Publish(events.Event{Name: events.PlaybackFinished, File: played.File, UserID: sessionOf(r).User.ID})
 			}
 			if report.Position != nil {
 				s.warmNext(r.Context(), sessionOf(r).User.ID, n, normalID(report.SourceID), *report.Position, total)

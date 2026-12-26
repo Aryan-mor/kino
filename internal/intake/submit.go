@@ -63,7 +63,7 @@ func (s *Service) Retitle(ctx context.Context, messageID int, caption string) (m
 func (s *Service) stamp(file *media.File, meta sign.Meta) sign.Meta {
 	meta.DocID, meta.Size, meta.Subs = file.DocID, file.Size, "no"
 	meta.Status = sign.StatusReady
-	if s.Subtitles {
+	if s.Subtitles && (s.Extracts == nil || s.Extracts(*file)) {
 		meta.Status = sign.StatusSubtitles
 	}
 	return meta
