@@ -1,6 +1,7 @@
 package jfapi
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"path"
@@ -181,13 +182,18 @@ func seriesStatus(status string) string {
 // seconds is the running time of a file, from the best source that has one. A
 // probe writes what it measured into the catalog.
 func (s *Server) seconds(n *node, f media.File) int {
+	return cmp.Or(fileSeconds(f), s.facts(n).minutes*60)
+}
+
+// fileSeconds is the measured length of a file, or zero when nobody measured it.
+func fileSeconds(f media.File) int {
 	if f.DurationSeconds > 0 {
 		return f.DurationSeconds
 	}
 	if meta, ok := sign.ParseCaption(f.Caption); ok && meta.Duration > 0 {
 		return meta.Duration
 	}
-	return s.facts(n).minutes * 60
+	return 0
 }
 
 func (s *Server) runtimeTicks(n *node) int64 {

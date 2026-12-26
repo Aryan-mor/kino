@@ -26,6 +26,13 @@ type socketMessage struct {
 // handleSocket keeps the connection apps open for live updates and tells them when the library
 // changed. An app that cannot connect reports the server as unreachable or keeps trying.
 func (s *Server) handleSocket(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	// Registered before the app is connected, so one that joins a group at once misses nothing.
+	token, mine := sessionOf(r).Token, &socket{out: make(chan socketMessage, maxQueued), end: cancel}
+	s.sockets.add(token, mine)
+	defer s.sockets.remove(token, mine)
+
 	// The token is the permission here and a browser never adds one by itself, so another origin
 	// gains nothing.
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
@@ -34,14 +41,13 @@ func (s *Server) handleSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(maxSocketMessage)
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
 
 	if send(ctx, conn, socketMessage{Type: "ForceKeepAlive", Data: keepAliveSeconds}) != nil {
 		return
 	}
 	go pingUntilGone(ctx, cancel, conn)
 	go s.pushChanges(ctx, cancel, conn)
+	go deliver(ctx, cancel, conn, mine.out)
 	for {
 		_, raw, err := conn.Read(ctx)
 		if err != nil {
@@ -50,6 +56,21 @@ func (s *Server) handleSocket(w http.ResponseWriter, r *http.Request) {
 		var m socketMessage
 		if json.Unmarshal(raw, &m) == nil && m.Type == "KeepAlive" {
 			if send(ctx, conn, socketMessage{Type: "KeepAlive"}) != nil {
+				return
+			}
+		}
+	}
+}
+
+// deliver sends what other parts of the server queued for an app, in order.
+func deliver(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, queued <-chan socketMessage) {
+	defer cancel()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case m := <-queued:
+			if send(ctx, conn, m) != nil {
 				return
 			}
 		}
