@@ -125,6 +125,8 @@ type Backend interface {
 
 ### Automation
 
+Done. See "Events and rules" in `docs/architecture.md`.
+
 Kino publishes events: file added, subtitle missing, playback finished, request approved. Rules match
 events and run actions. Rules are data, and new actions are plugins. The first ones replace what is
 fixed in code today:

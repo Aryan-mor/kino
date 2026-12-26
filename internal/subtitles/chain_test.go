@@ -98,3 +98,35 @@ func (f *fakeRemote) Download(_ context.Context, _, _ int64, messageID int) (str
 	f.downloaded[messageID] = true
 	return "a.srt", []byte(f.files[messageID]), nil
 }
+
+type onePack struct{ text string }
+
+func (p onePack) Search(context.Context, string) ([]Pack, error) {
+	return []Pack{{Title: "Film", Year: "2020", Tag: "t"}}, nil
+}
+func (p onePack) Download(context.Context, string) ([]SubFile, error) {
+	return []SubFile{{Name: "Film.2020.srt", Ext: ".srt", Text: p.text}}, nil
+}
+
+func TestTranslationCanBeLeftOut(t *testing.T) {
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"1|Hallo"}]}}]}`))
+	}))
+	defer srv.Close()
+	gemini := NewGemini("key")
+	gemini.Base = srv.URL
+	r := &Resolver{
+		Language: "de", English: onePack{"1\n00:00:01,000 --> 00:00:02,000\nHello\n"}, Gemini: gemini,
+		Saved: func(context.Context, Meta) bool { return true },
+	}
+	m := Meta{Title: "Film", Year: 2020, TMDB: 1, NoTranslation: true}
+	if got, err := r.FindReplacement(t.Context(), m, 0); err != nil || got != nil || asked != 0 {
+		t.Fatalf("got %+v, %v after %d translations", got, err, asked)
+	}
+	m.NoTranslation = false
+	if _, err := r.FindReplacement(t.Context(), m, 0); asked == 0 {
+		t.Fatalf("nothing was translated: %v", err)
+	}
+}

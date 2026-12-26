@@ -172,7 +172,7 @@ message and what to do. Everything else in this file is optional detail.
 - Zero-config setup in a desktop app
 - Everything on one port (8099): the media server, streams and the settings API of the app
 - Automatic Movies/Shows naming with TMDB matching
-- Subtitle detection and online fetching
+- Subtitle detection and online fetching, with rules for which files it is done
 - Send a video to one of your bots with its TMDB id, and it is added ahead of the queue
 - Send a Telegram bot link, or forward a post that holds one, and the bot opens it and sends you the file
 - Optional external Jellyfin, Seerr, channel forwarding and local media upload
@@ -438,6 +438,7 @@ service.
 | Bots | Create a bot here, or paste a token. A new bot connects on the next start. Choose who may send videos to the bots |
 | Logs | See what the service did, and what went wrong |
 | Auto-add filter | Choose which films and series are added by themselves |
+| Rules | Choose which files get a subtitle found, translated or extracted |
 | Sources, Direct files | Copy films and series from other Telegram channels |
 | Sources, News channels | Watch channels that post a bot link instead of the film |
 | Local files | Add folders of videos on this computer and upload what you choose |
@@ -686,6 +687,19 @@ any video. **Do not delete these archive messages**, or the file is read again. 
 also deletes its archive. When Jellyfin runs in Docker or on another machine, set
 `JELLYFIN_DATA_DIR` to its data folder as seen from this service. Set
 `SUBTITLE_EXTRACT_MB_PER_SEC=0` to turn this off.
+
+### Rules
+
+With the built-in media server, the **Rules** page of the app decides which files this is done for. There
+are three actions: find a subtitle, translate an English one when none was found for a favorite, and keep
+the subtitles inside the video. A rule limits an action to films or series, or to some picture sizes, and
+can leave out languages of the subtitles inside a video.
+
+An action is done when at least one of its rules fits the file. Without rules of your own, everything is
+done for every file. The settings above still count: without `SUBTITLE_LANGUAGE`, for example, no rule can
+find a subtitle. A change applies to files that were not handled yet, and archives in the channel stay.
+
+Which countries and picture sizes enter the library at all is set on the **Auto-add filter** page.
 
 ## Optional extras
 

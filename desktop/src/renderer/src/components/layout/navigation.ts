@@ -15,6 +15,7 @@ import {
   Tv,
   UserRound,
   Users,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import type { ServiceState } from "@/features/service/schema";
@@ -58,6 +59,7 @@ const storageItems = ({ bots, forum, sources, telegram }: ServiceState): NavItem
 const automationItems = ({ local, pace, telegram }: ServiceState): NavItem[] => [
   { path: "/subtitles", label: t("Subtitles"), icon: Languages },
   { path: "/auto-filter", label: t("Auto-add filter"), icon: Filter },
+  { path: "/rules", label: t("Rules"), icon: Workflow },
   ...(pace != null && telegram.length > 0
     ? [{ path: "/upload-pace", label: t("Upload pace"), icon: CloudUpload }]
     : []),

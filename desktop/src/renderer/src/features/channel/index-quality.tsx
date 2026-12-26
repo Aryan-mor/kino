@@ -6,7 +6,8 @@ import { useAction } from "@/hooks/use-action";
 import { t } from "@/lib/i18n";
 import { write } from "@/lib/service";
 
-const qualityOptions = (): { id: string; label: string }[] => [
+/** The picture sizes, as the service names them. */
+export const qualityOptions = (): { id: string; label: string }[] => [
   { id: "480", label: t("≤ 480p") },
   { id: "720", label: t("720p") },
   { id: "1080", label: t("1080p") },

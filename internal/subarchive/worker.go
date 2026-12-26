@@ -16,7 +16,9 @@ import (
 	"github.com/Aryan-mor/kino/internal/catalog"
 	"github.com/Aryan-mor/kino/internal/indexqual"
 	"github.com/Aryan-mor/kino/internal/jellyfin"
+	"github.com/Aryan-mor/kino/internal/lang"
 	"github.com/Aryan-mor/kino/internal/media"
+	"github.com/Aryan-mor/kino/internal/rules"
 	"github.com/Aryan-mor/kino/internal/sign"
 	"github.com/Aryan-mor/kino/internal/subtitles"
 )
@@ -71,6 +73,8 @@ type Worker struct {
 	// Settings is the settings file. When a picture-size list is set, other sizes stay pending
 	// and are not extracted. Empty means every size, so widening the list picks them up later.
 	Settings string
+	// Rules says which files and languages are extracted. The others stay pending. Nil means all.
+	Rules *rules.Book
 
 	parked parked
 }
@@ -181,7 +185,9 @@ func (w *Worker) tracks(ctx context.Context, f media.File, sourceID, userID stri
 	probe, _ := w.Probes.Probe(f)
 	var info jellyfin.SubtitleInfo
 	for _, t := range probe.Tracks {
-		if t.IsText() {
+		// shortcut: a file whose tracks are all left out counts as done, because its post has to become
+		// ready. Give it a state of its own if a changed language list must reach old files.
+		if t.IsText() && w.Rules.KeepsTrack(f, lang.Normalize(t.Language)) {
 			info.Extractable = append(info.Extractable, jellyfin.SubtitleStream{
 				Index: t.Index, Position: t.Index, Codec: t.Codec, Language: t.Language,
 			})
@@ -190,18 +196,15 @@ func (w *Worker) tracks(ctx context.Context, f media.File, sourceID, userID stri
 	return info, nil
 }
 
-// kept drops sizes the settings file does not want. They stay pending.
+// kept drops files the settings file or the rules do not want. They stay pending.
 func (w *Worker) kept(files []media.File) []media.File {
-	if w.Settings == "" {
-		return files
-	}
-	sel := indexqual.Load(w.Settings)
-	if sel.All() {
-		return files
+	var sel indexqual.Set
+	if w.Settings != "" {
+		sel = indexqual.Load(w.Settings)
 	}
 	out := make([]media.File, 0, len(files))
 	for _, f := range files {
-		if sel.KeepsFile(f) {
+		if sel.KeepsFile(f) && w.Rules.Wants(rules.ExtractSubtitles, f) {
 			out = append(out, f)
 		}
 	}

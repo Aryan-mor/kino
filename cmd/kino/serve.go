@@ -42,6 +42,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/naming"
 	"github.com/Aryan-mor/kino/internal/newsfeed"
 	"github.com/Aryan-mor/kino/internal/panel"
+	"github.com/Aryan-mor/kino/internal/rules"
 	"github.com/Aryan-mor/kino/internal/seerr"
 	"github.com/Aryan-mor/kino/internal/setup"
 	"github.com/Aryan-mor/kino/internal/share"
@@ -372,7 +373,11 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 	// A failed group setup must not stop playback. The library then runs as a plain channel, and
 	// the panel shows what went wrong.
 	hub := newGroupHub(ctx, log, cfg.SignedLibrary, func(ctx context.Context) (*intake.Service, error) {
-		return openGroup(ctx, cfg, envPath, pool, cat, users, sources, news, lib, log)
+		svc, err := openGroup(ctx, cfg, envPath, pool, cat, users, sources, news, lib, log)
+		if svc != nil && own != nil {
+			svc.Extracts = func(f media.File) bool { return own.rules.Wants(rules.ExtractSubtitles, f) }
+		}
+		return svc, err
 	})
 	options := front.Options{
 		Gateway: gw,
@@ -538,6 +543,10 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 	}
 	if own != nil {
 		own.applyCountryRule(idx, envPath)
+		idx.Events = own.events
+		if homeIdx != nil {
+			homeIdx.Events = own.events
+		}
 	}
 	if search.Scan != nil {
 		idx.OnStrm = func(ctx context.Context) { _ = search.Scan(ctx) }
@@ -1472,7 +1481,7 @@ func archiveLoop(ctx context.Context, cfg config.Config, envPath string, cat *ca
 		StreamURL: lib.StreamURL, Log: log, Settings: envPath,
 	}
 	if own != nil {
-		w.Probes = own.subs
+		w.Probes, w.Rules = own.subs, own.rules
 	} else if err := archiveForJellyfin(ctx, cfg, prober, w); err != nil {
 		log.Warn("subtitle extraction is off", "err", err)
 		return

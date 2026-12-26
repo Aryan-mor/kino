@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"github.com/Aryan-mor/kino/internal/events"
 	"github.com/Aryan-mor/kino/internal/extsubs"
 	"github.com/Aryan-mor/kino/internal/media"
 )
@@ -49,7 +50,9 @@ type Options struct {
 	LibraryDir string
 	// Language is the preferred subtitle language.
 	Language string
-	Log      *slog.Logger
+	// Events hears of everything that was watched to its end. It may be nil.
+	Events *events.Bus
+	Log    *slog.Logger
 }
 
 // Server answers the API.

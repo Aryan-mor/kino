@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/Aryan-mor/kino/internal/events"
 	"github.com/Aryan-mor/kino/internal/jfapi"
 	"github.com/Aryan-mor/kino/internal/tmdb"
 )
@@ -55,6 +56,8 @@ type Options struct {
 	Library  Library
 	// Titles is nil without a TMDB key. Requests then still work, by id.
 	Titles Titles
+	// Events hears of every request that may be searched. It may be nil.
+	Events *events.Bus
 	Log    *slog.Logger
 }
 
@@ -145,6 +148,9 @@ func (s *Service) Create(ctx context.Context, n NewRequest) (Request, error) {
 	}
 	if fresh {
 		saved.Asked, saved.Back = asked, back
+		if !n.Again {
+			s.approved(saved, n.UserID)
+		}
 		s.start(ctx, saved)
 	}
 	return saved, nil
@@ -177,6 +183,13 @@ func (s *Service) standing(ctx context.Context, key mediaKey) (standing, error) 
 	}
 	out.request, out.follow = requests[i], follows[requests[i].ID]
 	return out, nil
+}
+
+// approved says that a request may be searched. Looking again for one is not a new approval.
+func (s *Service) approved(r Request, userID string) {
+	s.o.Events.Publish(events.Event{
+		Name: events.RequestApproved, UserID: userID, TMDB: r.TMDB, Series: r.Type == TV, Title: r.Title,
+	})
 }
 
 // start looks for a title. The search goes on after the answer is sent. A series is first compared
@@ -240,6 +253,7 @@ func (s *Service) Decide(ctx context.Context, id int64, approve bool) (Request, 
 		if i := slices.IndexFunc(requests, func(r Request) bool { return r.ID == id }); i >= 0 {
 			r.Back = requests[i].back(asked)
 		}
+		s.approved(r, r.RequestedBy)
 		s.start(ctx, r)
 	}
 	return r, err

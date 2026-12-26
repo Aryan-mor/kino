@@ -20,6 +20,7 @@ import { LogsPage } from "@/features/logs/logs-page";
 import { MirrorsPage } from "@/features/mirrors/mirrors-page";
 import { OverviewPage } from "@/features/overview/overview-page";
 import { RequestsPage } from "@/features/requests/requests-page";
+import { RulesPage } from "@/features/rules/rules-page";
 import { settingsScreens } from "@/features/settings/screens";
 import { SharedLibraryPage } from "@/features/shared-library/shared-library-page";
 import { sourceScreens } from "@/features/sources/screens";
@@ -80,6 +81,7 @@ export const Panel = ({ serviceVersion }: { serviceVersion: string }) => {
             <Route path="logs" element={<LogsPage />} />
             <Route path="logs/details" element={<LogDetailsPage />} />
             <Route path="auto-filter" element={<AutoFilterPage />} />
+            <Route path="rules" element={<RulesPage />} />
             <Route path="sources" element={<TabbedScreens screens={sourceScreens()} />}>
               <Route index element={<Navigate to="files" replace />} />
               <Route path="files" element={<SourcesPage key="files" kind="files" />} />
