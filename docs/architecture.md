@@ -6,6 +6,8 @@
 |---|---|
 | `internal/tgpool` | One MTProto connection per bot. Schedules every read, benches bots in flood wait |
 | `internal/gateway` | HTTP range server. Combines the cache, read-ahead and Telegram reads |
+| `internal/storage` | What a place that holds videos can do, with Telegram and local folders as the two backends |
+| `internal/localplay` | Keeps the catalog of the local folders that are played from this computer |
 | `internal/blockstore` | 1 MiB blocks on disk: an LRU area plus a pinned area |
 | `internal/indexer` | Walks channel message ids and keeps the catalog and library current |
 | `internal/naming` | Turns a file name and caption into a library path |
@@ -62,6 +64,10 @@ Each block is scheduled on its own, so one stream can read from every bot at onc
 how extra bots add speed. Whether Telegram throughput really scales this way must be
 measured with `bench`.
 
+A file in the catalog can name a **backend** and a **key** instead of a post. The gateway then reads it from that
+backend, without the block cache or read-ahead, at `/s/{token}/0/{number}`. Telegram is read through the same
+interface below the cache. Posts keep their channel and message as their name, so their item ids did not change.
+
 ### Telegram rules this relies on
 
 - `upload.getFile` reads at most 1 MiB and must stay inside one 1 MiB chunk. The `precise`
@@ -102,6 +108,21 @@ episodes from the library paths the indexer chose. Two files of one film become 
   old disk.
 - **No `.strm` files** are written without an external Jellyfin. Their paths stay the names in the catalog, and
   the catalog tells whether a folder is still in use.
+
+### Videos on this computer
+
+`internal/localplay` scans the folders in `LIBRARY_DIRS` at the start, every ten minutes and after a change of the
+list. The files are in a catalog of their own, `local.db`, for one reason: whatever posts to the channel, such as
+the subtitle archive, the mirrors and the shared library, reads `catalog.db` and so can never see them. The
+backup leaves `local.db` out, because a scan makes it again.
+
+- A key is a hash of the folder and the path inside. A renamed file is a new item, and its watched mark is lost.
+- A replaced file keeps its item and is measured again.
+- The files of a folder that cannot be read stay in the library, so an unplugged disk does not empty it. The
+  same goes for an empty folder, because that is what an unmounted disk leaves on Linux.
+- Every read opens the file through `os.Root`, so no link or junction leads out of the folder.
+- A film that is in the channel too becomes a second version of the same item.
+- The folders can be changed only from this computer or over Tailscale, at `/panel/library-folders`.
 
 ### Events and rules
 

@@ -81,6 +81,8 @@ type Config struct {
 	// LocalMediaDirs are folders of videos already on this computer. The panel lists them and uploads
 	// the ones a person chooses. Nothing is uploaded or deleted without that choice.
 	LocalMediaDirs []string
+	// LibraryDirs are folders whose videos are played from this computer. Nothing in them is uploaded.
+	LibraryDirs []string
 	// HomeMediaDirs are folders synced only into the personal channel, and only when a person asks.
 	HomeMediaDirs []string
 
@@ -329,6 +331,11 @@ func Load(envPath string) (Config, error) {
 	for _, dir := range strings.Split(get("LOCAL_MEDIA_DIRS", ""), "|") {
 		if dir = strings.TrimSpace(dir); dir != "" {
 			c.LocalMediaDirs = append(c.LocalMediaDirs, dir)
+		}
+	}
+	for _, dir := range strings.Split(get("LIBRARY_DIRS", ""), "|") {
+		if dir = strings.TrimSpace(dir); dir != "" {
+			c.LibraryDirs = append(c.LibraryDirs, dir)
 		}
 	}
 	c.UploadMBPerSec = getInt("UPLOAD_MB_PER_SEC", 8, fail)

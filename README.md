@@ -166,6 +166,7 @@ message and what to do. Everything else in this file is optional detail.
 - Quick Connect: sign a TV in with a six-digit code instead of a password
 - Apps on the home network find the server by themselves
 - Watch together: several devices play, pause and seek at the same moment, in apps that support Jellyfin's SyncPlay
+- Play from this computer: folders of videos stand in the library beside the ones in Telegram, without being uploaded
 - Skip intro and credits, from the named chapters of MKV files
 - The next episode is read ahead before the present one ends
 - Daily backup, on by default, of the library index, users and watched state to your own channel, restored by itself on a new computer
@@ -256,6 +257,7 @@ A new language is a new `<code>.json` file there. The app only offers `en`, `fa`
 | Seerr | Request films and shows from a web page, at `/seerr/` | An [external Jellyfin](#using-a-jellyfin-instead). It is downloaded once, about 150 MB, and runs as a normal process |
 | Channels | Forward films and series from other Telegram channels into your library channel, server side, with nothing downloaded here | A Telegram user account |
 | Local media | List videos already on this computer, upload the ones you pick, optionally delete the local copy afterwards | Nothing extra |
+| Play from this computer | Folders of videos in the library without uploading them | The built-in media server |
 
 ## Requirements
 
@@ -625,7 +627,8 @@ Every setting is explained inside [.env.example](.env.example). The ones you wil
 | `SUBTITLE_LANGUAGE` | Your language code: `en`, `de`, `fr`, `fa`, `ja`, ... Empty turns subtitles off |
 | `SUBTITLES_ONLINE` | Allow fetching from sub-plus.ir |
 | `SEERR_MANAGED` | Turn on Seerr. It needs an external Jellyfin, and no Docker |
-| `LOCAL_MEDIA_DIRS` | Folders of local videos, separated by `\|` |
+| `LOCAL_MEDIA_DIRS` | Folders of local videos you may upload to the channel, separated by `\|` |
+| `LIBRARY_DIRS` | Folders of local videos that are played from this computer and never uploaded, separated by `\|` |
 
 ## How files are named
 
@@ -838,6 +841,15 @@ and erotic titles are dropped unless `TRENDING_ALLOW_ADULT=true`, and only title
 Set `LOCAL_MEDIA_DIRS` or add folders in the app. It lists your videos as films and series,
 uploads the ones you pick to the channel, and can delete the local copy once the channel holds it
 and it was read back from there. Reading it back needs `ffprobe` or an external Jellyfin. Nothing is uploaded or deleted until you press a button.
+
+### Play from this computer
+
+Set `LIBRARY_DIRS` or add folders in the app under **Play from this computer**. The videos in them are in your
+library like the ones in the channel, but they stay where they are: nothing is uploaded, and they can be played
+only while this computer is on. Kino looks for changes every ten minutes. It needs the built-in media server.
+Subtitle files beside a video are not read. Tracks inside the video work, and so does the online search.
+
+Local media, above, is the other way round: it moves videos into your channel.
 
 ## Commands
 

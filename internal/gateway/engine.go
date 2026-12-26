@@ -4,6 +4,7 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/Aryan-mor/kino/internal/blockstore"
 	"github.com/Aryan-mor/kino/internal/media"
+	"github.com/Aryan-mor/kino/internal/storage"
+	"github.com/Aryan-mor/kino/internal/storage/telegram"
 )
 
 const (
@@ -21,18 +24,13 @@ const (
 	foregroundHold = 20 * time.Second
 )
 
-// BlockFetcher reads one block from Telegram.
-type BlockFetcher interface {
-	FetchBlock(ctx context.Context, messageID int, docID, block, size int64) ([]byte, error)
-}
-
 // Engine combines the disk cache with Telegram reads. Concurrent readers of one block
 // share a single fetch.
 type Engine struct {
-	store   *blockstore.Store
-	fetcher BlockFetcher
-	flight  singleflight.Group
-	log     *slog.Logger
+	store  *blockstore.Store
+	files  storage.Backend
+	flight singleflight.Group
+	log    *slog.Logger
 
 	mu      sync.Mutex
 	probing map[int]*probeWindow
@@ -47,8 +45,8 @@ type probeWindow struct {
 }
 
 // NewEngine returns an Engine.
-func NewEngine(store *blockstore.Store, fetcher BlockFetcher, log *slog.Logger) *Engine {
-	return &Engine{store: store, fetcher: fetcher, log: log, probing: map[int]*probeWindow{}}
+func NewEngine(store *blockstore.Store, fetcher telegram.Fetcher, log *slog.Logger) *Engine {
+	return &Engine{store: store, files: telegram.New(fetcher), log: log, probing: map[int]*probeWindow{}}
 }
 
 // noteForeground records that something other than background work is reading.
@@ -128,15 +126,7 @@ func (e *Engine) fetch(ctx context.Context, f media.File, block int64) ([]byte, 
 	ch := e.flight.DoChan(fmt.Sprintf("%d/%d", f.DocID, block), func() (any, error) {
 		fctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
 		defer cancel()
-		var data []byte
-		var err error
-		if in, ok := e.fetcher.(interface {
-			FetchIn(context.Context, int64, int, int64, int64, int64) ([]byte, error)
-		}); ok && f.ChannelID != 0 {
-			data, err = in.FetchIn(fctx, f.ChannelID, f.MessageID, f.DocID, block, f.Size)
-		} else {
-			data, err = e.fetcher.FetchBlock(fctx, f.MessageID, f.DocID, block, f.Size)
-		}
+		data, err := e.read(fctx, f, block)
 		if err != nil {
 			return nil, err
 		}
@@ -154,6 +144,22 @@ func (e *Engine) fetch(ctx context.Context, f media.File, block int64) ([]byte, 
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+func (e *Engine) read(ctx context.Context, f media.File, block int64) ([]byte, error) {
+	offset := block * media.BlockSize
+	length := min(media.BlockSize, f.Size-offset)
+	if length <= 0 {
+		return nil, fmt.Errorf("block %d is past the end of a %d byte file", block, f.Size)
+	}
+	data := make([]byte, length)
+	body, err := e.files.Open(ctx, telegram.Key(f), offset, length)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	_, err = io.ReadFull(body, data)
+	return data, err
 }
 
 // prefetch starts a background read of a block that is not cached yet.

@@ -50,9 +50,11 @@ var migrations = []struct{ column, ddl string }{
 	{"extract_tries", `ALTER TABLE files ADD COLUMN extract_tries INTEGER NOT NULL DEFAULT 0`},
 	{"width", `ALTER TABLE files ADD COLUMN width INTEGER NOT NULL DEFAULT 0`},
 	{"height", `ALTER TABLE files ADD COLUMN height INTEGER NOT NULL DEFAULT 0`},
+	{"backend", `ALTER TABLE files ADD COLUMN backend TEXT NOT NULL DEFAULT ''`},
+	{"backend_key", `ALTER TABLE files ADD COLUMN backend_key TEXT NOT NULL DEFAULT ''`},
 }
 
-const columns = `message_id, channel_id, doc_id, size, mime, file_name, caption, date_unix, has_thumb, rel_path, probed_at, duration_sec, subtitle_outcome, extract_state, width, height`
+const columns = `message_id, channel_id, doc_id, size, mime, file_name, caption, date_unix, has_thumb, rel_path, probed_at, duration_sec, subtitle_outcome, extract_state, width, height, backend, backend_key`
 
 // selectFiles reads whole rows for scan. The last column tells whether the document is kept.
 const selectFiles = `SELECT ` + columns + `, EXISTS(SELECT 1 FROM kept_docs k WHERE k.doc_id=files.doc_id) AS kept FROM files`
@@ -173,12 +175,12 @@ func (c *Catalog) Close() error { return c.db.Close() }
 // Put inserts a file or updates it. A changed document resets everything learned about the old one.
 func (c *Catalog) Put(ctx context.Context, f media.File) error {
 	_, err := c.db.ExecContext(ctx, `
-		INSERT INTO files (`+columns+`) VALUES (?,?,?,?,?,?,?,?,?,?,0,?,'','',?,?)
+		INSERT INTO files (`+columns+`) VALUES (?,?,?,?,?,?,?,?,?,?,0,?,'','',?,?,?,?)
 		ON CONFLICT(message_id) DO UPDATE SET
 			channel_id=excluded.channel_id, doc_id=excluded.doc_id, size=excluded.size,
 			mime=excluded.mime, file_name=excluded.file_name, caption=excluded.caption,
 			date_unix=excluded.date_unix, has_thumb=excluded.has_thumb,
-			rel_path=excluded.rel_path,
+			rel_path=excluded.rel_path, backend=excluded.backend, backend_key=excluded.backend_key,
 			probed_at=CASE WHEN files.doc_id=excluded.doc_id THEN files.probed_at ELSE 0 END,
 			duration_sec=CASE WHEN files.doc_id=excluded.doc_id AND files.duration_sec>0 THEN files.duration_sec ELSE excluded.duration_sec END,
 			subtitle_outcome=CASE WHEN files.doc_id=excluded.doc_id THEN files.subtitle_outcome ELSE '' END,
@@ -187,7 +189,7 @@ func (c *Catalog) Put(ctx context.Context, f media.File) error {
 			width=CASE WHEN files.doc_id<>excluded.doc_id THEN excluded.width WHEN excluded.width>0 THEN excluded.width ELSE files.width END,
 			height=CASE WHEN files.doc_id<>excluded.doc_id THEN excluded.height WHEN excluded.height>0 THEN excluded.height ELSE files.height END`,
 		f.MessageID, f.ChannelID, f.DocID, f.Size, f.MIME, f.FileName, f.Caption,
-		f.Date.Unix(), f.HasThumb, f.RelPath, f.DurationSeconds, f.Width, f.Height)
+		f.Date.Unix(), f.HasThumb, f.RelPath, f.DurationSeconds, f.Width, f.Height, f.Backend, f.Key)
 	return err
 }
 
@@ -364,7 +366,7 @@ func scan(s scanner) (media.File, error) {
 	var date, probed int64
 	err := s.Scan(&f.MessageID, &f.ChannelID, &f.DocID, &f.Size, &f.MIME, &f.FileName, &f.Caption,
 		&date, &f.HasThumb, &f.RelPath, &probed, &f.DurationSeconds, &f.SubtitleOutcome, &f.ExtractState,
-		&f.Width, &f.Height, &f.Kept)
+		&f.Width, &f.Height, &f.Backend, &f.Key, &f.Kept)
 	if err != nil {
 		return f, err
 	}

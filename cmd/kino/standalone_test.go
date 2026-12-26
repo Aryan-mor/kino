@@ -2,12 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +20,9 @@ import (
 	"github.com/Aryan-mor/kino/internal/front"
 	"github.com/Aryan-mor/kino/internal/gateway"
 	"github.com/Aryan-mor/kino/internal/library"
+	"github.com/Aryan-mor/kino/internal/localplay"
 	"github.com/Aryan-mor/kino/internal/media"
+	"github.com/Aryan-mor/kino/internal/storage"
 )
 
 // A fresh start with nothing but the Telegram settings has to be ready for an app: the login is
@@ -52,7 +56,24 @@ func TestStandaloneServesTheLibraryWithoutJellyfin(t *testing.T) {
 		t.Fatal(err)
 	}
 	engine := gateway.NewEngine(blocks, pool, log)
-	own, err := openBuiltin(ctx, cfg, cat, nil, pool, gateway.NewFileServer(engine, gateway.Options{}, log), log)
+	// One film more lies in a folder of this computer, and a video without a title.
+	cfg.LibraryDirs = []string{filepath.Join(dir, "films")}
+	const inside = "the bytes of the film"
+	if err := errors.Join(os.Mkdir(cfg.LibraryDirs[0], 0o755), os.WriteFile(filepath.Join(cfg.LibraryDirs[0], "The Matrix (1999) 1080p.mkv"), []byte(inside), 0o600),
+		os.WriteFile(filepath.Join(cfg.LibraryDirs[0], "VID_20240102_030405.mp4"), []byte("holiday"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	played, err := openPlayed(ctx, cfg, "", log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer played.Cat.Close()
+	played.Exclude = nil // the test keeps everything in one folder
+	if err := played.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	streaming := gateway.Options{Token: "t", ChannelID: 5, LocalFiles: played.Cat, Backends: map[string]storage.Backend{localplay.Name: played.Files}}
+	own, err := openBuiltin(ctx, cfg, cat, nil, played, pool, gateway.NewFileServer(engine, streaming, log), log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +85,7 @@ func TestStandaloneServesTheLibraryWithoutJellyfin(t *testing.T) {
 		t.Error("the first login was not written down")
 	}
 
-	srv := httptest.NewServer(front.Handler(front.Options{Gateway: http.NotFoundHandler(), API: own.api, Requests: own.queue.Handler()}))
+	srv := httptest.NewServer(front.Handler(front.Options{Gateway: gateway.Handler(engine, cat, streaming, log), API: own.api, Requests: own.queue.Handler()}))
 	defer srv.Close()
 	login, err := json.Marshal(map[string]string{"Username": own.credentials().User, "Pw": own.credentials().Password})
 	if err != nil {
@@ -80,10 +101,53 @@ func TestStandaloneServesTheLibraryWithoutJellyfin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var page struct{ Items []struct{ ID, Name string } }
+	var page struct {
+		Items []struct{ ID, Name string }
+	}
 	readJSON(t, res, &page)
-	if len(page.Items) != 1 || page.Items[0].Name != "Arrival" {
+	if len(page.Items) != 3 || page.Items[0].Name != "Arrival" || page.Items[1].Name != "The Matrix" {
 		t.Fatalf("the library holds %+v", page.Items)
+	}
+	local, err := played.Cat.All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matrix := slices.IndexFunc(local, func(f media.File) bool { return f.Size == int64(len(inside)) })
+	// An app plays it like any other film, and ffprobe reads it over the same address as a post.
+	for _, address := range []string{
+		"/Videos/" + page.Items[1].ID + "/stream.mkv?static=true",
+		strings.TrimPrefix(library.New("", srv.URL, "t", 0).StreamURL(local[matrix].MessageID), srv.URL),
+	} {
+		ask, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+address, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ask.Header.Set("Range", "bytes=4-8")
+		res, err := http.DefaultClient.Do(ask)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if err != nil || res.StatusCode != http.StatusPartialContent || string(got) != inside[4:9] {
+			t.Errorf("%s: %d %q %v", address, res.StatusCode, got, err)
+		}
+	}
+
+	found := map[string]string{}
+	for _, item := range page.Items {
+		found[item.Name] = item.ID
+	}
+	for name, want := range map[string]string{"The Matrix": inside, "VID_20240102_030405": "holiday"} {
+		res, err := http.Get(srv.URL + "/Videos/" + found[name] + "/stream?static=true")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if err != nil || string(got) != want {
+			t.Errorf("%s: %d %q, the library holds %v", name, res.StatusCode, got, found)
+		}
 	}
 
 	// A favorite is spared by the country rule, as a request is.

@@ -106,22 +106,12 @@ Seerr, Node.js or Jellyfin process runs.
 
 ### Storage
 
-```go
-// internal/storage
-type Backend interface {
-	Stat(ctx context.Context, key string) (Info, error)
-	Open(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error)
-	Put(ctx context.Context, key string, r io.Reader, info Info) error
-	Delete(ctx context.Context, key string) error
-	Walk(ctx context.Context, prefix string, fn func(Info) error) error
-}
-```
+Telegram and local folders are done. See "Reading a video" and "Videos on this computer" in
+`docs/architecture.md`. `internal/storage.Backend` has only `Stat` and `Open`, because nothing writes to a
+backend yet.
 
-- Telegram is the first backend, made from `tgpool` without changing how it reads.
-- `blockstore` becomes middleware. It wraps any backend with the block cache, read-ahead and shared
-  reads that Telegram has today.
-- Local folders come next, then S3 and WebDAV. The catalog then names a file by backend and key
-  instead of by channel and message, with a migration that keeps item ids.
+- [ ] S3 and WebDAV. They need the block cache and read-ahead, which only Telegram has today, and a way to list
+      files.
 
 ### Automation
 

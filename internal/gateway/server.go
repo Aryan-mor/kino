@@ -12,6 +12,7 @@ import (
 
 	"github.com/Aryan-mor/kino/internal/catalog"
 	"github.com/Aryan-mor/kino/internal/media"
+	"github.com/Aryan-mor/kino/internal/storage"
 )
 
 // FileLookup returns catalog entries.
@@ -27,6 +28,10 @@ type Options struct {
 	HomeChannelID int64
 	// HomeFiles is the catalog of the personal channel. Nil with a home channel id refuses those streams.
 	HomeFiles FileLookup
+	// LocalFiles is the catalog of the files that are not in Telegram. Their channel is zero. It may be nil.
+	LocalFiles FileLookup
+	// Backends are the places other than Telegram, by the name in media.File.
+	Backends  map[string]storage.Backend
 	Readahead int
 	// BackgroundBytesPerSecond limits requests marked with BackgroundHeader.
 	BackgroundBytesPerSecond int64
@@ -61,7 +66,7 @@ type FileServer struct {
 	log    *slog.Logger
 }
 
-// NewFileServer returns a FileServer. Only the read-ahead and background speed of o are used.
+// NewFileServer returns a FileServer. Only the backends, read-ahead and background speed of o are used.
 func NewFileServer(e *Engine, o Options, log *slog.Logger) *FileServer {
 	return &FileServer{engine: e, opts: o, log: log}
 }
@@ -85,6 +90,12 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	switch channel {
 	case s.opts.ChannelID:
+	case 0:
+		if s.opts.LocalFiles == nil {
+			http.NotFound(w, r)
+			return
+		}
+		files = s.opts.LocalFiles
 	case s.opts.HomeChannelID:
 		if s.opts.HomeChannelID == 0 || s.opts.HomeFiles == nil {
 			http.NotFound(w, r)
@@ -113,6 +124,10 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 
 // ServeFile answers one GET or HEAD request for a file.
 func (s *FileServer) ServeFile(w http.ResponseWriter, r *http.Request, file media.File) {
+	if file.Backend != "" {
+		s.serveStored(w, r, file)
+		return
+	}
 	// Fetch the first block before sending headers, so a Telegram failure becomes a
 	// clean 502 and not a truncated 200.
 	if r.Method == http.MethodGet {
@@ -127,11 +142,7 @@ func (s *FileServer) ServeFile(w http.ResponseWriter, r *http.Request, file medi
 		}
 	}
 
-	contentType := file.MIME
-	if !strings.Contains(contentType, "/") {
-		contentType = "application/octet-stream"
-	}
-	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Type", contentType(file))
 	w.Header().Set("ETag", fmt.Sprintf(`"%d-%d"`, file.DocID, file.Size))
 	reader := newReader(r.Context(), s.engine, file, s.opts.Readahead)
 	mode := r.Header.Get(BackgroundHeader)
@@ -143,6 +154,13 @@ func (s *FileServer) ServeFile(w http.ResponseWriter, r *http.Request, file medi
 		reader.pacer = s.engine.limit(r, file)
 	}
 	http.ServeContent(w, r, "", file.Date, reader)
+}
+
+func contentType(file media.File) string {
+	if strings.Contains(file.MIME, "/") {
+		return file.MIME
+	}
+	return "application/octet-stream"
 }
 
 // rangeStart returns the first requested byte for the common single-range form.
