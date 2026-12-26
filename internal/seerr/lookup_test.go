@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 )
@@ -108,27 +109,27 @@ func TestPlacesReadsOriginAndProductionCountries(t *testing.T) {
 		calls.Add(1)
 		switch r.URL.Path {
 		case "/api/v1/movie/7":
-			_, _ = w.Write([]byte(`{"productionCountries":[{"iso_3166_1":"in"}]}`))
+			_, _ = w.Write([]byte(`{"productionCountries":[{"iso_3166_1":"in"}],"releases":{"results":[{"release_dates":[{"type":4,"note":"Netflix"}]}]}}`))
 		case "/api/v1/tv/8":
-			_, _ = w.Write([]byte(`{"originCountry":["cn"],"productionCountries":[{"iso_3166_1":"CN"},{"iso_3166_1":"hk"}]}`))
+			_, _ = w.Write([]byte(`{"originCountry":["cn"],"productionCountries":[{"iso_3166_1":"CN"},{"iso_3166_1":"hk"}],"networks":[{"id":213}]}`))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer srv.Close()
 	p := &Places{Base: srv.URL, Key: "k"}
-	got, err := p.Codes(context.Background(), 7, false)
-	if err != nil || len(got) != 1 || got[0] != "IN" {
+	got, err := p.Origin(context.Background(), 7, false)
+	if err != nil || !slices.Equal(got.Countries, []string{"IN"}) || !slices.Equal(got.MadeFor, []string{"netflix"}) {
 		t.Fatalf("movie %v %v", got, err)
 	}
-	if _, err := p.Codes(context.Background(), 7, false); err != nil {
+	if _, err := p.Origin(context.Background(), 7, false); err != nil {
 		t.Fatal(err)
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("calls %d", calls.Load())
 	}
-	got, err = p.Codes(context.Background(), 8, true)
-	if err != nil || len(got) != 2 || got[0] != "CN" || got[1] != "HK" {
+	got, err = p.Origin(context.Background(), 8, true)
+	if err != nil || !slices.Equal(got.Countries, []string{"CN", "HK"}) || !slices.Equal(got.MadeFor, []string{"netflix"}) {
 		t.Fatalf("series %v %v", got, err)
 	}
 }

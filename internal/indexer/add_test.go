@@ -8,7 +8,11 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/Aryan-mor/kino/internal/autofilter"
 )
+
+var india = autofilter.Title{Countries: []string{"IN"}, MadeFor: []string{}}
 
 func TestAFileSentByHandPassesEveryFilter(t *testing.T) {
 	r := newRig(t)
@@ -18,7 +22,7 @@ func TestAFileSentByHandPassesEveryFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.idx.SetSettings(env)
-	r.idx.SetCountryFilter(func(context.Context, int, bool) ([]string, error) { return []string{"IN"}, nil }, env)
+	r.idx.SetCountryFilter(func(context.Context, int, bool) (autofilter.Title, error) { return india, nil }, env)
 	r.src.video(1, "Heat.1995.480p.mkv", "tmdb 949")
 	r.src.video(2, "Heat.1995.480p.mkv", "tmdb 949")
 	if _, err := r.idx.Add(ctx, *r.src.msgs[2].File); err == nil {
@@ -58,11 +62,11 @@ func TestTheCountryRuleSparesWhatWasAskedForAndWhatIsThere(t *testing.T) {
 	}
 	filter("")
 	r.idx.KeepListed = true
-	r.idx.SetCountryFilter(func(_ context.Context, id int, _ bool) ([]string, error) {
+	r.idx.SetCountryFilter(func(_ context.Context, id int, _ bool) (autofilter.Title, error) {
 		if id == 4 {
-			return nil, errors.New("TMDB could not be reached")
+			return autofilter.Title{}, errors.New("TMDB could not be reached")
 		}
-		return []string{"IN"}, nil
+		return india, nil
 	}, env)
 	r.idx.SetRequested(func(_ context.Context, id int, _ bool) (bool, error) { return id == 3, nil })
 	r.src.video(1, "One.2001.mkv", "tmdb 1")
@@ -159,5 +163,72 @@ func TestALibraryWithoutStrmFilesKeepsTheFoldersInUse(t *testing.T) {
 	}
 	if r.exists(nfo) {
 		t.Error("the folder of a title without files stayed")
+	}
+}
+
+func TestExcludedTitlesAreListedAndRemovedOnRequest(t *testing.T) {
+	r := newRig(t)
+	ctx := t.Context()
+	env := filepath.Join(t.TempDir(), ".env")
+	r.src.video(1, "One.2001.mkv", "tmdb 1")
+	r.src.video(2, "One.2001.1080p.mkv", "tmdb 1")
+	r.src.video(3, "Liked.2003.mkv", "tmdb 3")
+	r.src.video(4, "Unknown.2004.mkv", "tmdb 4")
+	r.src.video(5, "Original.2005.mkv", "tmdb 5")
+	r.src.video(6, "Show.S01E01.mkv", "tmdb 1")
+	r.src.video(7, "Second.2007.mkv", "tmdb 7")
+	r.idx.KeepListed = true
+	if _, err := r.idx.Sync(ctx, FullWindow); err != nil {
+		t.Fatal(err)
+	}
+	line := "AUTO_FILTER_EXCLUDE_COUNTRIES=IN\nAUTO_FILTER_COUNTRY_EXCEPT_NETWORKS=netflix\n"
+	if err := os.WriteFile(env, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.idx.SetCountryFilter(func(_ context.Context, id int, series bool) (autofilter.Title, error) {
+		switch {
+		case id == 4:
+			return autofilter.Title{}, errors.New("TMDB could not be reached")
+		case id == 5:
+			return autofilter.Title{Countries: []string{"IN"}, MadeFor: []string{"netflix"}}, nil
+		case id == 7:
+			return autofilter.Title{Countries: []string{"IN", "US"}}, nil
+		case series:
+			return autofilter.Title{Countries: []string{"US"}}, nil
+		}
+		return india, nil
+	}, env)
+	liked := map[int]bool{3: true}
+	r.idx.SetRequested(func(_ context.Context, id int, _ bool) (bool, error) { return liked[id], nil })
+
+	titles, unchecked, err := r.idx.Excluded(ctx)
+	if err != nil || unchecked != 1 || len(titles) != 2 {
+		t.Fatalf("listed %+v, unchecked %d, %v", titles, unchecked, err)
+	}
+	if first := titles[0]; first.TitleRef != (TitleRef{TMDB: 1}) || first.Name != "One" || len(first.Files) != 2 || first.Partner {
+		t.Errorf("first title is %+v", first)
+	}
+	if !titles[1].Partner {
+		t.Error("a film India made with an allowed country is not marked")
+	}
+
+	liked[7] = true // marked after the list was shown
+	picked := []TitleRef{{TMDB: 1}, {TMDB: 1, Series: true}, {TMDB: 3}, {TMDB: 5}, {TMDB: 7}}
+	if removed, err := r.idx.RemoveExcluded(ctx, picked); err != nil || removed != 1 {
+		t.Fatalf("removed %d, %v", removed, err)
+	}
+	if _, err := r.idx.Sync(ctx, FullWindow); err != nil {
+		t.Fatal(err)
+	}
+	all, err := r.cat.All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []int
+	for _, f := range all {
+		ids = append(ids, f.MessageID)
+	}
+	if !slices.Equal(ids, []int{3, 4, 5, 6, 7}) {
+		t.Errorf("library holds %v", ids)
 	}
 }

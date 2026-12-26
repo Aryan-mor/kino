@@ -37,7 +37,7 @@ func TestStandaloneServesTheLibraryWithoutJellyfin(t *testing.T) {
 	}
 	defer cat.Close()
 	film := media.File{
-		MessageID: 1, ChannelID: 5, DocID: 9, Size: 10, FileName: "Arrival.2016.mkv", Date: time.Unix(1, 0),
+		MessageID: 1, ChannelID: 5, DocID: 9, Size: 10, FileName: "Arrival.2016.mkv", Caption: "tmdb 329865", Date: time.Unix(1, 0),
 		RelPath: "Movies/Arrival (2016)/Arrival (2016).strm",
 	}
 	if err := cat.Put(ctx, film); err != nil {
@@ -80,10 +80,23 @@ func TestStandaloneServesTheLibraryWithoutJellyfin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var page struct{ Items []struct{ Name string } }
+	var page struct{ Items []struct{ ID, Name string } }
 	readJSON(t, res, &page)
 	if len(page.Items) != 1 || page.Items[0].Name != "Arrival" {
-		t.Errorf("the library holds %+v", page.Items)
+		t.Fatalf("the library holds %+v", page.Items)
+	}
+
+	// A favorite is spared by the country rule, as a request is.
+	if wanted, err := own.wants(ctx, 329865, false); err != nil || wanted {
+		t.Errorf("wanted before it was a favorite: %v, %v", wanted, err)
+	}
+	res, err = http.Post(srv.URL+"/UserFavoriteItems/"+page.Items[0].ID+"?api_key="+session.AccessToken, "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if wanted, err := own.wants(ctx, 329865, false); err != nil || !wanted {
+		t.Errorf("a favorite is not wanted: %v, %v", wanted, err)
 	}
 
 	// The same address and account serve requests, also when an app leaves a slash at its end.

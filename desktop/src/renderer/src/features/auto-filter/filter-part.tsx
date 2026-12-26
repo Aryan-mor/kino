@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { MultiSelect, type Option } from "@/components/multi-select";
 import { joined } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -25,10 +26,12 @@ interface FilterPartProps {
   rule: FilterRule;
   options: Option[];
   onChange: (rule: FilterRule) => void;
+  /** More about this part, below its two lists. */
+  children?: ReactNode;
 }
 
 /** What to include and exclude for one part, such as the genres. */
-export const FilterPart = ({ title, rule, options, onChange }: FilterPartProps) => {
+export const FilterPart = ({ title, rule, options, onChange, children }: FilterPartProps) => {
   const sides = [
     { side: "include", other: "exclude", name: t("Include"), placeholder: t("Any") },
     { side: "exclude", other: "include", name: t("Exclude"), placeholder: t("None") },
@@ -58,6 +61,7 @@ export const FilterPart = ({ title, rule, options, onChange }: FilterPartProps) 
           </div>
         ))}
       </div>
+      {children}
     </div>
   );
 };

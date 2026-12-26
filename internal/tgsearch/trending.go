@@ -186,7 +186,7 @@ func (t *Trending) fetch(ctx context.Context, filter autofilter.Filter) ([]Query
 		fetched := false
 		more := func() autofilter.Title {
 			d, fetched = t.details(ctx, it.ID, movie), true
-			return autofilter.Title{Countries: d.countries, Networks: d.networks}
+			return autofilter.Title{Countries: d.countries, Networks: d.networks, MadeFor: d.madeFor}
 		}
 		if !filter.Allows(title, more) {
 			continue
@@ -255,6 +255,7 @@ type details struct {
 	runtime   int
 	countries []string
 	networks  []string
+	madeFor   []string
 }
 
 // details asks for a film's running time, origin countries and streaming providers in one call, or
@@ -263,10 +264,7 @@ type details struct {
 func (t *Trending) details(ctx context.Context, id int, movie bool) details {
 	var res struct {
 		tmdb.Origin
-		Runtime  int `json:"runtime"`
-		Networks []struct {
-			ID int `json:"id"`
-		} `json:"networks"`
+		Runtime   int `json:"runtime"`
 		Providers struct {
 			Results map[string]struct {
 				Flatrate []struct {
@@ -277,12 +275,12 @@ func (t *Trending) details(ctx context.Context, id int, movie bool) details {
 	}
 	path, q := fmt.Sprintf("/tv/%d", id), url.Values(nil)
 	if movie {
-		path, q = fmt.Sprintf("/movie/%d", id), url.Values{"append_to_response": {"watch/providers"}}
+		path, q = fmt.Sprintf("/movie/%d", id), url.Values{"append_to_response": {"watch/providers,release_dates"}}
 	}
 	if err := t.get(ctx, path, q, &res); err != nil {
 		return details{}
 	}
-	d := details{runtime: res.Runtime, countries: res.Codes()}
+	d := details{runtime: res.Runtime, countries: res.Codes(), madeFor: res.MadeFor(!movie)}
 	var ids []int
 	if movie {
 		for _, region := range res.Providers.Results {
@@ -291,9 +289,7 @@ func (t *Trending) details(ctx context.Context, id int, movie bool) details {
 			}
 		}
 	} else {
-		for _, n := range res.Networks {
-			ids = append(ids, n.ID)
-		}
+		ids = res.NetworkIDs()
 	}
 	d.networks = autofilter.NetworksOf(ids, !movie)
 	return d

@@ -3,7 +3,10 @@
 // person asked for in Seerr never passes through it.
 package autofilter
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // DefaultGenres are the genres a title may have when no part of the filter is set.
 var DefaultGenres = []string{
@@ -72,6 +75,8 @@ type Filter struct {
 	Languages Rule `json:"languages"`
 	// Networks are ids from Networks.
 	Networks Rule `json:"networks"`
+	// CountryExceptions are ids from Networks. The country rule never rejects what was made for them.
+	CountryExceptions []string `json:"country_exceptions"`
 }
 
 // Configured reports that at least one part has values. An unconfigured filter keeps the old
@@ -80,24 +85,26 @@ func (f Filter) Configured() bool {
 	return !f.Genres.Empty() || !f.Countries.Empty() || !f.Languages.Empty() || !f.Networks.Empty()
 }
 
-// BlocksCountry reports that these countries fall outside the country rule. No codes means the
-// country is not known, which is not a block. Countries are judged on their own, so an include in
-// another part cannot keep an excluded country in the library.
-func (f Filter) BlocksCountry(codes []string) bool {
-	if len(codes) == 0 || f.Countries.Empty() {
-		return false
-	}
-	return f.Countries.judge(codes) == reject
+// BlocksCountry reports that a title's countries fall outside the country rule. No countries means
+// they are not known, which is not a block. Countries are judged on their own, so an include in
+// another part cannot keep an excluded country in the library. Only CountryExceptions can.
+func (f Filter) BlocksCountry(t Title) bool {
+	return len(t.Countries) > 0 && f.Countries.judge(t.Countries) == reject && !f.excuses(t)
 }
 
-// Title is what is known about one title. A nil Countries or Networks means not known yet; Allows
-// may then ask for more.
+func (f Filter) excuses(t Title) bool { return anyIn(f.CountryExceptions, t.MadeFor) }
+
+// Title is what is known about one title. A nil Countries, Networks or MadeFor means not known yet;
+// Allows may then ask for more.
 type Title struct {
 	Adult     bool
 	Genres    []string
 	Countries []string
 	Languages []string
 	Networks  []string
+	// MadeFor are the networks that had the title made or bought it instead of a cinema release.
+	// Networks also names those that only show a film.
+	MadeFor []string
 }
 
 // Allows reports whether an auto-added title is kept. more fetches the countries and networks
@@ -116,6 +123,12 @@ func (f Filter) Allows(t Title, more func() Title) bool {
 		if t.Networks == nil {
 			t.Networks = d.Networks
 		}
+		if t.MadeFor == nil {
+			t.MadeFor = d.MadeFor
+		}
+	}
+	if f.Countries.judge(t.Countries) == reject && f.excuses(t) {
+		f.Countries = Rule{}
 	}
 	return combine(f.verdicts(t))
 }
@@ -175,6 +188,10 @@ func combine(vs []verdict) bool {
 
 // needsMore reports whether the unknown parts can still change the answer.
 func (f Filter) needsMore(t Title) bool {
+	excusable := len(f.CountryExceptions) > 0 && t.MadeFor == nil && t.Countries != nil && f.Countries.judge(t.Countries) == reject
+	if excusable {
+		f.Countries = Rule{}
+	}
 	rejected, pending, mayPass := false, false, false
 	for _, p := range f.parts(t) {
 		if !p.known {
@@ -192,7 +209,7 @@ func (f Filter) needsMore(t Title) bool {
 		}
 	}
 	// An exclude-only part can only reject, which changes nothing once another part has.
-	return pending && (mayPass || !rejected)
+	return pending && (mayPass || !rejected) || excusable && !rejected
 }
 
 // Network is a streaming brand. Series are matched by TMDB network id, films by TMDB watch
@@ -202,18 +219,20 @@ type Network struct {
 	Name      string `json:"name"`
 	TV        []int  `json:"-"`
 	Providers []int  `json:"-"`
+	// Note is how TMDB names the brand on a digital release, in lower case and without spaces.
+	Note string `json:"-"`
 }
 
 // Networks are the brands a person can pick. The TMDB ids are assumed from TMDB's public data and
 // may need updating when a brand changes.
 var Networks = []Network{
-	{ID: "netflix", Name: "Netflix", TV: []int{213}, Providers: []int{8}},
-	{ID: "prime_video", Name: "Prime Video", TV: []int{1024}, Providers: []int{9, 119}},
-	{ID: "disney_plus", Name: "Disney+", TV: []int{2739}, Providers: []int{337}},
-	{ID: "apple_tv_plus", Name: "Apple TV+", TV: []int{2552}, Providers: []int{350}},
-	{ID: "hbo_max", Name: "HBO / Max", TV: []int{49, 3186}, Providers: []int{1899, 384}},
-	{ID: "hulu", Name: "Hulu", TV: []int{453}, Providers: []int{15}},
-	{ID: "paramount_plus", Name: "Paramount+", TV: []int{4330}, Providers: []int{531}},
+	{ID: "netflix", Name: "Netflix", TV: []int{213}, Providers: []int{8}, Note: "netflix"},
+	{ID: "prime_video", Name: "Prime Video", TV: []int{1024}, Providers: []int{9, 119}, Note: "prime"},
+	{ID: "disney_plus", Name: "Disney+", TV: []int{2739}, Providers: []int{337}, Note: "disney+"},
+	{ID: "apple_tv_plus", Name: "Apple TV+", TV: []int{2552}, Providers: []int{350}, Note: "appletv+"},
+	{ID: "hbo_max", Name: "HBO / Max", TV: []int{49, 3186}, Providers: []int{1899, 384}, Note: "max"},
+	{ID: "hulu", Name: "Hulu", TV: []int{453}, Providers: []int{15}, Note: "hulu"},
+	{ID: "paramount_plus", Name: "Paramount+", TV: []int{4330}, Providers: []int{531}, Note: "paramount+"},
 }
 
 // NetworksOf maps TMDB ids to brand ids. tv picks network ids, otherwise watch provider ids. The
@@ -230,6 +249,41 @@ func NetworksOf(ids []int, tv bool) []string {
 		}
 	}
 	return out
+}
+
+// Release is one release of a film, as TMDB lists it.
+type Release struct {
+	Type int    `json:"type"`
+	Note string `json:"note"`
+}
+
+// TMDB release types.
+const (
+	theatrical = 3
+	digital    = 4
+)
+
+// FilmMadeFor returns the brand a film was released on instead of in cinemas. TMDB does not say who
+// ordered a film, and streaming services also show thousands they only licensed. So a wide cinema
+// release, or a digital release on another service, means none. The result is never nil.
+func FilmMadeFor(releases []Release) []string {
+	notes := []string{}
+	for _, r := range releases {
+		if r.Type == theatrical {
+			return []string{}
+		}
+		note := strings.ToLower(strings.Join(strings.Fields(r.Note), ""))
+		if r.Type == digital && note != "" {
+			notes = append(notes, note)
+		}
+	}
+	for _, n := range Networks {
+		elsewhere := func(note string) bool { return !strings.Contains(note, n.Note) }
+		if len(notes) > 0 && !slices.ContainsFunc(notes, elsewhere) {
+			return []string{n.ID}
+		}
+	}
+	return []string{}
 }
 
 func hasInt(list, ids []int) bool {

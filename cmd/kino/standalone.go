@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/Aryan-mor/kino/internal/blockstore"
@@ -62,6 +63,8 @@ type builtin struct {
 	asked *requestQueue
 	// titles is nil without a TMDB key.
 	titles *tmdb.Client
+	// indexer is set once the service has started, which is after the panel is served.
+	indexer atomic.Pointer[indexer.Indexer]
 }
 
 func builtinCredentialsFile(cfg config.Config) string {
@@ -153,6 +156,7 @@ func (b *builtin) panel(cfg config.Config, cache *blockstore.Store) setup.Mounte
 			},
 		},
 		&jfapi.Panel{Server: b.api, Login: b.login},
+		&indexer.Panel{Indexer: b.indexer.Load},
 	}
 }
 
@@ -170,15 +174,29 @@ func titleLookup(cfg config.Config) *tmdb.Client {
 }
 
 // applyCountryRule keeps new files from excluded countries out of the library, unless somebody asked
-// for the title. What is in the library stays: until this rule existed here, an excluded country only
-// changed what was added from trending, and nobody expects an update to remove films.
+// for the title or marked it as a favorite. What is in the library stays until a person removes it in
+// the app: until this rule existed here, an excluded country only changed what was added from trending,
+// and nobody expects an update to remove films.
 func (b *builtin) applyCountryRule(idx *indexer.Indexer, envPath string) {
+	defer b.indexer.Store(idx) // last, because the panel may use it at once
 	if b.titles == nil {
 		return
 	}
 	idx.KeepListed = true
-	idx.SetCountryFilter((&tmdb.Places{Client: b.titles}).Codes, envPath)
-	idx.SetRequested(b.queue.Wants)
+	idx.SetCountryFilter((&tmdb.Places{Client: b.titles}).Origin, envPath)
+	idx.SetRequested(b.wants)
+}
+
+// wants reports that somebody requested this title or marked it as a favorite.
+func (b *builtin) wants(ctx context.Context, tmdb int, series bool) (bool, error) {
+	if asked, err := b.queue.Wants(ctx, tmdb, series); err != nil || asked {
+		return asked, err
+	}
+	movies, shows, err := b.api.Favorites(ctx)
+	if series {
+		return shows[tmdb], err
+	}
+	return movies[tmdb], err
 }
 
 // answerSearches lets apps on the home network find this server by themselves.

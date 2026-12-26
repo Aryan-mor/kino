@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { MultiSelect, type Option } from "@/components/multi-select";
 import { ErrorNote, Row } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,20 +19,42 @@ const Rules = () => (
         "Each part works alone. Include only: just those. Exclude only: everything except those. Nothing: that part has no say.",
       )}
     </li>
+    <li>{t("A title is added if any part with a rule accepts it.")}</li>
     <li>
       {t(
-        "A title is added if any part with a rule accepts it. For example, exclude one country but include one network: a series from that country on that network is still added.",
-      )}
-    </li>
-    <li>
-      {t(
-        "An excluded country is left out when a film or series is indexed. The other parts only affect titles added automatically from trending. Requests are still searched.",
+        "An excluded country is also left out when a film or series is indexed, unless somebody requested it or marked it as a favorite. The other parts only affect titles added automatically from trending.",
       )}
     </li>
     <li>
       {t("Adult titles are blocked unless you allow them below, whatever the other rules say.")}
     </li>
   </ul>
+);
+
+interface CountryExceptionsProps {
+  value: string[];
+  options: Option[];
+  onChange: (value: string[]) => void;
+}
+
+const CountryExceptions = ({ value, options, onChange }: CountryExceptionsProps) => (
+  <div className="space-y-1">
+    <div className="text-sm">{t("Keep anyway when made for")}</div>
+    <MultiSelect
+      label={`${t("Countries")}: ${t("Keep anyway when made for")}`}
+      options={options}
+      value={value}
+      placeholder={t("None")}
+      search={t("Search")}
+      empty={t("Nothing found")}
+      onChange={onChange}
+    />
+    <p className="text-xs text-muted-foreground">
+      {t(
+        "For example, exclude India but keep what Netflix made there. A film counts when it came out on that service only, without a wide cinema release.",
+      )}
+    </p>
+  </div>
 );
 
 interface AutoFilterFormProps {
@@ -43,6 +66,8 @@ interface AutoFilterFormProps {
   actions?: ReactNode;
   /** The button stays busy until this is done. */
   onSaved: () => Promise<void> | void;
+  /** Hears whether there are changes that are not saved. */
+  onDirty?: (dirty: boolean) => void;
 }
 
 type LoadedFormProps = AutoFilterFormProps & {
@@ -56,12 +81,17 @@ const LoadedForm = ({
   alwaysSaves = false,
   actions,
   onSaved,
+  onDirty,
   view,
   onAnswer,
 }: LoadedFormProps) => {
   const { configured, defaultGenres, filter, options } = view;
   const draft = useDraft(filter);
+  const { dirty } = draft;
   const { busy, start } = useAction<"save">();
+  useEffect(() => {
+    onDirty?.(dirty);
+  }, [dirty, onDirty]);
   const titles = {
     genres: t("Genres"),
     countries: t("Countries"),
@@ -99,7 +129,17 @@ const LoadedForm = ({
           onChange={(rule) => {
             draft.set({ ...draft.value, [part]: rule });
           }}
-        />
+        >
+          {part === "countries" && (
+            <CountryExceptions
+              value={draft.value.countryExceptions}
+              options={options.networks}
+              onChange={(countryExceptions) => {
+                draft.set({ ...draft.value, countryExceptions });
+              }}
+            />
+          )}
+        </FilterPart>
       ))}
       <Row title={t("Allow adult titles")}>
         <Switch

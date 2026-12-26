@@ -8,22 +8,24 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Aryan-mor/kino/internal/autofilter"
 )
 
-// Places asks Seerr which countries a film or series comes from.
+// Places asks Seerr where a film or series comes from.
 type Places struct {
 	Base string
 	Key  string
 
 	mu    sync.Mutex
-	cache map[string][]string
+	cache map[string]autofilter.Title
 }
 
-// Codes returns the ISO 3166-1 codes of the origin country and the production countries.
-// An empty list means Seerr named none. Only an answer is remembered.
-func (p *Places) Codes(ctx context.Context, tmdb int, series bool) ([]string, error) {
+// Origin returns the ISO 3166-1 codes of the origin country and the production countries, and the
+// brands the title was made for. No countries means Seerr named none. Only an answer is remembered.
+func (p *Places) Origin(ctx context.Context, tmdb int, series bool) (autofilter.Title, error) {
 	if p == nil || tmdb <= 0 {
-		return nil, nil
+		return autofilter.Title{}, nil
 	}
 	kind := "movie"
 	if series {
@@ -45,9 +47,17 @@ func (p *Places) Codes(ctx context.Context, tmdb int, series bool) ([]string, er
 		ProductionCountries []struct {
 			Code string `json:"iso_3166_1"`
 		} `json:"productionCountries"`
+		Networks []struct {
+			ID int `json:"id"`
+		} `json:"networks"`
+		Releases struct {
+			Results []struct {
+				Dates []autofilter.Release `json:"release_dates"`
+			} `json:"results"`
+		} `json:"releases"`
 	}
 	if err := c.callOK(ctx, http.MethodGet, "/api/v1/"+id, nil, &body); err != nil {
-		return nil, err
+		return autofilter.Title{}, err
 	}
 	seen := map[string]bool{}
 	var codes []string
@@ -65,13 +75,27 @@ func (p *Places) Codes(ctx context.Context, tmdb int, series bool) ([]string, er
 	for _, country := range body.ProductionCountries {
 		add(country.Code)
 	}
+	title := autofilter.Title{Countries: codes}
+	if series {
+		var networks []int
+		for _, n := range body.Networks {
+			networks = append(networks, n.ID)
+		}
+		title.MadeFor = autofilter.NetworksOf(networks, true)
+	} else {
+		var releases []autofilter.Release
+		for _, country := range body.Releases.Results {
+			releases = append(releases, country.Dates...)
+		}
+		title.MadeFor = autofilter.FilmMadeFor(releases)
+	}
 	p.mu.Lock()
 	if p.cache == nil {
-		p.cache = map[string][]string{}
+		p.cache = map[string]autofilter.Title{}
 	}
-	p.cache[id] = codes
+	p.cache[id] = title
 	p.mu.Unlock()
-	return codes, nil
+	return title, nil
 }
 
 // Languages asks Seerr, which keeps TMDB's data, what language a film or series was made in. The

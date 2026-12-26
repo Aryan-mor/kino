@@ -427,6 +427,20 @@ const autoFilter = {
   },
 };
 
+let excludedTitles = [
+  { tmdb: 1, series: false, name: "Sample Film", year: 2025, countries: ["JP"], files: 2 },
+  { tmdb: 1, series: true, name: "Sample Show", year: 2024, countries: ["JP"], files: 12 },
+  {
+    tmdb: 2,
+    series: false,
+    name: "Shared Film",
+    year: 2023,
+    countries: ["US", "JP"],
+    partner: true,
+    files: 1,
+  },
+];
+
 const events = () =>
   Array.from({ length: 12 }, (_, index) => ({
     id: index + 1,
@@ -927,5 +941,13 @@ export const changes = {
     autoFilter.filter = filter;
     autoFilter.configured = true;
     return { filter, configured: true };
+  },
+  "/panel/auto-filter/excluded": () => ({ items: excludedTitles, unchecked: 1 }),
+  "/panel/auto-filter/excluded/remove": ({ titles }) => {
+    const picked = (item) =>
+      titles.some(({ tmdb, series }) => tmdb === item.tmdb && series === item.series);
+    const before = excludedTitles.length;
+    excludedTitles = excludedTitles.filter((item) => !picked(item));
+    return { removed: before - excludedTitles.length };
   },
 };

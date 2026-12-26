@@ -39,7 +39,7 @@ func filterTMDB(t *testing.T, details *int) *httptest.Server {
 			_ = enc.Encode(map[string]any{"origin_country": []string{"US"}, "networks": []map[string]any{{"id": 49}}})
 		case r.URL.Path == "/movie/45":
 			*details++
-			if r.URL.Query().Get("append_to_response") != "watch/providers" {
+			if r.URL.Query().Get("append_to_response") != "watch/providers,release_dates" {
 				t.Errorf("film details without providers: %s", r.URL.RawQuery)
 			}
 			_ = enc.Encode(map[string]any{"runtime": 120, "origin_country": []string{"KR"},
