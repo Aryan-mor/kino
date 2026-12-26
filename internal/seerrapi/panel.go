@@ -55,7 +55,7 @@ type infoView struct {
 	AdminUsername  string      `json:"adminUsername"`
 	AdminPassword  string      `json:"adminPassword"`
 	TMDBConfigured bool        `json:"tmdbConfigured"`
-	Library        libraryView `json:"library"`
+	Library        LibrarySize `json:"library"`
 	Requests       Counts      `json:"requests"`
 	Cache          cacheView   `json:"cache"`
 }
@@ -65,7 +65,8 @@ type cacheView struct {
 	LimitBytes int64 `json:"limitBytes"`
 }
 
-type libraryView struct {
+// LibrarySize is how much is in the library.
+type LibrarySize struct {
 	Movies   int `json:"movies"`
 	Shows    int `json:"shows"`
 	Episodes int `json:"episodes"`
@@ -96,23 +97,29 @@ func (p *Panel) info(ctx context.Context) (infoView, error) {
 	if login := p.Login(); login.User == admin.Name {
 		view.AdminPassword = login.Password
 	}
-	titles, err := p.Service.o.Library.Titles(ctx)
+	view.Library, view.Requests, err = p.Service.Totals(ctx)
+	return view, err
+}
+
+// Totals counts what is in the library and what was asked for.
+func (s *Service) Totals(ctx context.Context) (LibrarySize, Counts, error) {
+	titles, err := s.o.Library.Titles(ctx)
 	if err != nil {
-		return infoView{}, err
+		return LibrarySize{}, Counts{}, err
 	}
+	var size LibrarySize
 	for _, t := range titles {
 		if !t.Series {
-			view.Library.Movies++
+			size.Movies++
 			continue
 		}
-		view.Library.Shows++
-		for _, s := range t.Seasons {
-			view.Library.Episodes += s.Have
+		size.Shows++
+		for _, season := range t.Seasons {
+			size.Episodes += season.Have
 		}
 	}
-	requests, err := p.Service.Requests(ctx)
-	view.Requests = countOf(requests)
-	return view, err
+	requests, err := s.Requests(ctx)
+	return size, countOf(requests), err
 }
 
 // splitURLs tells the address for this computer from those for other devices.

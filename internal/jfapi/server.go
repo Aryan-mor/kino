@@ -218,6 +218,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // ID is the id apps know this server by.
 func (s *Server) ID() string { return s.id }
 
+// ForAdmins guards routes of other packages. They need the token of an administrator, as this API does.
+func (s *Server) ForAdmins(next http.HandlerFunc) http.HandlerFunc {
+	return s.signedIn(s.adminOnly(next))
+}
+
 func (s *Server) adminOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !sessionOf(r).User.Admin {

@@ -173,6 +173,7 @@ message and what to do. Everything else in this file is optional detail.
 - Everything on one port (8099): the media server, streams and the settings API of the app
 - Automatic Movies/Shows naming with TMDB matching
 - Subtitle detection and online fetching, with rules for which files it is done
+- AI apps can search the library and request titles over MCP, and terminal commands manage a running Kino
 - Send a video to one of your bots with its TMDB id, and it is added ahead of the queue
 - Send a Telegram bot link, or forward a post that holds one, and the bot opens it and sends you the file
 - Optional external Jellyfin, Seerr, channel forwarding and local media upload
@@ -212,6 +213,7 @@ A new language is a new `<code>.json` file there. The app only offers `en`, `fa`
 - [Subtitles](#subtitles)
 - [Optional extras](#optional-extras)
 - [Commands](#commands)
+- [AI apps (MCP)](#ai-apps-mcp)
 - [Limits](#limits)
 - [Development](#development)
 - [Contributing](#contributing)
@@ -845,7 +847,43 @@ and it was read back from there. Reading it back needs `ffprobe` or an external 
 | `kino bench [-bots N]` | Measure download speed |
 | `kino autostart` | Windows: start Kino with the computer, before anybody signs in. Asks for administrator rights once |
 
+These manage a Kino that already runs on this computer, and need its built-in media server:
+
+| Command | Purpose |
+|---|---|
+| `kino users` | List the accounts. `add NAME [--admin]`, `password NAME` and `remove NAME` change them |
+| `kino library [TEXT]` | List the films and series, or those with a text in the name |
+| `kino request` | List the requests. `find TEXT` shows the TMDB number of a title, `add movie NUMBER` and `add series NUMBER [--seasons 1,2]` request it, `approve ID` and `decline ID` answer one that waits |
+| `kino rules` | List the [rules](#rules). `save FILE` replaces them with a file in the form of `kino rules --json`, and `reset` brings the built-in ones back |
+| `kino mcp` | Let an [AI app](#ai-apps-mcp) use Kino |
+
+Run them in the folder of the settings file, or name it: `kino -env C:\path\to\.env users`. `--json` prints the
+answer as JSON for scripts. A password is asked for, or read from the first line of the input. It is never part
+of the command.
+
 Global flags: `-env <path>` for the settings file, `-v` for debug logs.
+
+## AI apps (MCP)
+
+`kino mcp` is a server for the [Model Context Protocol](https://modelcontextprotocol.io). With it an AI app such
+as Claude Desktop can search your library, show what is missing of a series, request a title and see how a
+request stands. For an administrator it also shows the status of the server and changes the [rules](#rules).
+
+1. Sign in once: run `kino mcp login`. It shows a code. Type it in the Kino app under **Users**, at **Sign in with
+   a code**, and pick the account. For a Kino on another computer, add `-url http://ADDRESS:8099`.
+2. Add Kino to the settings of the AI app. For most of them it looks like this, with the path to your `kino`:
+
+```json
+{
+  "mcpServers": {
+    "kino": { "command": "C:\\path\\to\\kino.exe", "args": ["mcp"] }
+  }
+}
+```
+
+The AI app can do what that account can do and no more. Requests of an account that is not an administrator wait
+for approval when approval is on. The sign-in is kept in `kino/mcp.json` in your settings folder (`%AppData%` on
+Windows, `~/.config` on Linux). `kino mcp logout` ends it.
 
 ## Limits
 

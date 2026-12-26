@@ -29,6 +29,7 @@ func (p *Panel) Mount(mux *http.ServeMux, prefix string, guard func(http.Handler
 	mux.HandleFunc("POST "+prefix+"/users", guard(p.handleCreate))
 	mux.HandleFunc("POST "+prefix+"/users/{id}", guard(p.handleChange))
 	mux.HandleFunc("DELETE "+prefix+"/users/{id}", guard(p.handleDelete))
+	mux.HandleFunc("GET "+prefix+"/library", guard(p.handleLibrary))
 	mux.HandleFunc("POST "+prefix+"/quick-connect/find", guard(p.handleFind))
 	mux.HandleFunc("POST "+prefix+"/quick-connect/approve", guard(p.handleApprove))
 }
@@ -58,6 +59,42 @@ func (p *Panel) handleList(w http.ResponseWriter, r *http.Request) {
 		view := accountView{ID: a.ID, Name: a.Name, Admin: a.Admin, Devices: a.Devices, CreatedAt: a.Created.Format(time.RFC3339)}
 		if !a.LastSeen.IsZero() {
 			view.LastSeen = a.LastSeen.Format(time.RFC3339)
+		}
+		items = append(items, view)
+	}
+	writeJSON(w, map[string]any{"items": items})
+}
+
+type titleView struct {
+	ID     string `json:"id"`
+	Series bool   `json:"series"`
+	Name   string `json:"name"`
+	Year   int    `json:"year,omitempty"`
+	TMDB   int    `json:"tmdbId,omitempty"`
+	// Episodes is how many are in the library, in Seasons seasons.
+	Seasons  int `json:"seasons,omitempty"`
+	Episodes int `json:"episodes,omitempty"`
+}
+
+// handleLibrary lists the films and series, or those whose name holds the query.
+func (p *Panel) handleLibrary(w http.ResponseWriter, r *http.Request) {
+	titles, err := p.Server.Titles(r.Context())
+	if err != nil {
+		p.fail(w, err)
+		return
+	}
+	term := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("query")))
+	items := []titleView{}
+	for _, t := range titles {
+		if !matchesSearch(term, t.Name) {
+			continue
+		}
+		view := titleView{ID: t.ID, Series: t.Series, Name: t.Name, Year: t.Year, TMDB: t.TMDB}
+		for _, s := range t.Seasons {
+			if s.Have > 0 {
+				view.Seasons++
+				view.Episodes += s.Have
+			}
 		}
 		items = append(items, view)
 	}
