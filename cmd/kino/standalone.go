@@ -22,6 +22,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/library"
 	"github.com/Aryan-mor/kino/internal/managed"
 	"github.com/Aryan-mor/kino/internal/media"
+	"github.com/Aryan-mor/kino/internal/panel"
 	"github.com/Aryan-mor/kino/internal/prepare"
 	"github.com/Aryan-mor/kino/internal/rules"
 	"github.com/Aryan-mor/kino/internal/seerrapi"
@@ -160,19 +161,34 @@ func (b *builtin) panel(cfg config.Config, cache *blockstore.Store) setup.Mounte
 		&seerrapi.Panel{
 			Service: b.queue, URLs: func() []string { return reachableAddresses(cfg.GatewayListen) },
 			Login: b.login.Get,
-			Cache: func() (int64, int64) {
-				limit, _ := cache.Limits()
-				return cache.Total(), limit
-			},
+			Cache: func() (int64, int64) { return cacheUse(cache) },
 		},
 		&jfapi.Panel{Server: b.api, Login: b.login},
 		&indexer.Panel{Indexer: b.indexer.Load},
-		&rules.Panel{Book: b.rules, Ready: map[rules.Action]bool{
-			rules.FindSubtitle:      cfg.SubtitleLanguage != "",
-			rules.TranslateSubtitle: cfg.SubtitleLanguage != "" && cfg.SubtitleLanguage != "en" && cfg.SubtitlesOnline && cfg.GeminiAPIKey != "",
-			rules.ExtractSubtitles:  archivesSubtitles(cfg),
-		}},
+		b.rulesPanel(cfg),
 	}
+}
+
+func (b *builtin) rulesPanel(cfg config.Config) *rules.Panel {
+	return &rules.Panel{Book: b.rules, Ready: map[rules.Action]bool{
+		rules.FindSubtitle:      cfg.SubtitleLanguage != "",
+		rules.TranslateSubtitle: cfg.SubtitleLanguage != "" && cfg.SubtitleLanguage != "en" && cfg.SubtitlesOnline && cfg.GeminiAPIKey != "",
+		rules.ExtractSubtitles:  archivesSubtitles(cfg),
+	}}
+}
+
+func cacheUse(cache *blockstore.Store) (used, limit int64) {
+	limit, _ = cache.Limits()
+	return cache.Total(), limit
+}
+
+// admin serves the status and the rules to an administrator who signed in like an app does. The
+// panel has the same behind its own code, which no app gets.
+func (b *builtin) admin(cfg config.Config, cache *blockstore.Store, bots func() []panel.LiveBot) http.Handler {
+	mux := http.NewServeMux()
+	status := &statusPage{totals: b.queue.Totals, bots: bots, cache: func() (int64, int64) { return cacheUse(cache) }}
+	mounters{status, b.rulesPanel(cfg)}.Mount(mux, "/kino", b.api.ForAdmins)
+	return mux
 }
 
 // titleLookup is where the built-in media server finds titles. It uses TMDB_API_KEY when set,

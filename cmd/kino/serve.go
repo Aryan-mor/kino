@@ -402,6 +402,7 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 	}
 	if own != nil {
 		options.API, options.Requests = own.api, own.queue.Handler()
+		options.Admin = own.admin(cfg, store, func() []panel.LiveBot { return liveBots(pool, users, cat) })
 	}
 	entry.Set(front.Handler(options))
 	go local.Run(ctx)
@@ -746,38 +747,41 @@ func settingsPanel(envPath, dataDir string, wizard *setup.Wizard, pool *tgpool.P
 			items, total, err := journal.List(kind, id, page, limit)
 			return items, total, err
 		},
-		Bots: func() []panel.LiveBot {
-			out := make([]panel.LiveBot, 0)
-			counts := map[int64]*panel.Counters{}
-			for _, c := range pool.Stats() {
-				counts[c.ID] = &panel.Counters{
-					Reads: c.Reads, ReadBytes: c.ReadBytes, Writes: c.Writes, Failures: c.Failures,
-					Floods: c.Floods, Running: c.Running, LastUnix: c.LastUnix, WaitUntilUnix: c.WaitUntilUnix,
-				}
-			}
-			for _, st := range pool.Statuses() {
-				msg := ""
-				if st.Err != nil {
-					msg = st.Err.Error()
-				}
-				var accounts botAccounts
-				if users != nil {
-					accounts = users
-				}
-				talk, inline := botModeStatuses(context.Background(), accounts, cat, st)
-				out = append(out, panel.LiveBot{
-					BotTalk: talk, Inline: inline,
-					ID: st.ID, Name: st.Username, OK: st.Ready && st.IsAdmin, Admin: st.IsAdmin, Error: msg,
-					ChannelTitle: st.ChannelTitle, Counters: counts[st.ID],
-				})
-			}
-			return out
-		},
+		Bots: func() []panel.LiveBot { return liveBots(pool, users, cat) },
 		URLs: func() []string { return reachableAddresses(listen) },
 		SameChannel: func(id int64) error {
 			return checkChannelUnchanged(context.Background(), cat, id)
 		},
 	})
+}
+
+// liveBots tells how each bot is and what it did since the start.
+func liveBots(pool *tgpool.Pool, users *tguser.Manager, cat *catalog.Catalog) []panel.LiveBot {
+	out := make([]panel.LiveBot, 0)
+	counts := map[int64]*panel.Counters{}
+	for _, c := range pool.Stats() {
+		counts[c.ID] = &panel.Counters{
+			Reads: c.Reads, ReadBytes: c.ReadBytes, Writes: c.Writes, Failures: c.Failures,
+			Floods: c.Floods, Running: c.Running, LastUnix: c.LastUnix, WaitUntilUnix: c.WaitUntilUnix,
+		}
+	}
+	for _, st := range pool.Statuses() {
+		msg := ""
+		if st.Err != nil {
+			msg = st.Err.Error()
+		}
+		var accounts botAccounts
+		if users != nil {
+			accounts = users
+		}
+		talk, inline := botModeStatuses(context.Background(), accounts, cat, st)
+		out = append(out, panel.LiveBot{
+			BotTalk: talk, Inline: inline,
+			ID: st.ID, Name: st.Username, OK: st.Ready && st.IsAdmin, Admin: st.IsAdmin, Error: msg,
+			ChannelTitle: st.ChannelTitle, Counters: counts[st.ID],
+		})
+	}
+	return out
 }
 
 func mirrorsView(cat *catalog.Catalog) func(context.Context) (any, error) {

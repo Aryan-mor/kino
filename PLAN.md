@@ -137,10 +137,12 @@ fixed in code today:
 
 ### MCP and CLI
 
+Done. See "MCP server and terminal commands" in `docs/architecture.md`.
+
 - `kino mcp` runs a built-in MCP server with tools to search the library, request a title, read the
   status and manage rules. It uses the same tokens and the same rights as the apps.
 - `kino users`, `kino library`, `kino request` and `kino rules` do the same from a terminal.
-- Both call the packages the HTTP API calls, so there is one implementation of each action.
+- Both call the HTTP API of the running service, so there is one implementation of each action.
 
 ## Order of work
 

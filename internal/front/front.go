@@ -54,6 +54,8 @@ type Options struct {
 	// Requests is Kino's own request queue, served under /api/v1/, where apps expect Seerr. It is left
 	// out when an external Seerr runs. It may be nil.
 	Requests http.Handler
+	// Admin serves /kino/, what an administrator can do with the token of an app. It may be nil.
+	Admin http.Handler
 	// StreamBase is the address written into .strm files.
 	StreamBase string
 }
@@ -91,6 +93,9 @@ func Handler(o Options) http.Handler {
 	}
 	if o.Requests != nil && o.Seerr == nil {
 		mux.Handle(requestsPath, o.Requests)
+	}
+	if o.Admin != nil {
+		mux.Handle("/kino/", o.Admin)
 	}
 	if o.Jellyfin == nil {
 		if o.API == nil {

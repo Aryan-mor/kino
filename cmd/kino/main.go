@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,7 +14,9 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/Aryan-mor/kino/internal/cli"
 	"github.com/Aryan-mor/kino/internal/config"
+	"github.com/Aryan-mor/kino/internal/mcpserver"
 	"github.com/Aryan-mor/kino/internal/tgpool"
 )
 
@@ -28,7 +31,14 @@ Commands:
   bench       Measure download speed from the channel, then exit
   autostart   Start kino with Windows, also before anybody signs in
 
-Run "kino bench -h" for bench options.
+Commands for a Kino that already runs:
+  users       List, add and remove accounts, and set a password
+  library     Search the library
+  request     List, add, approve and decline requests
+  rules       Show and change what Kino does with files by itself
+  mcp         Let an AI app use Kino; "kino mcp login" signs it in
+
+Run a command with -h for its options.
 `
 
 func main() {
@@ -37,12 +47,6 @@ func main() {
 	flag.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	flag.Parse()
 
-	level := slog.LevelInfo
-	if *verbose {
-		level = slog.LevelDebug
-	}
-	log := slog.New(slog.NewTextHandler(logOutput(), &slog.HandlerOptions{Level: level}))
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -50,6 +54,21 @@ func main() {
 	if flag.NArg() > 0 {
 		cmd, args = flag.Arg(0), flag.Args()[1:]
 	}
+
+	// These call a running service. They come before the log, which belongs to that service.
+	if client := clientCommand(cmd, *env); client != nil {
+		if err := client(ctx, args); err != nil && !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	level := slog.LevelInfo
+	if *verbose {
+		level = slog.LevelDebug
+	}
+	log := slog.New(slog.NewTextHandler(logOutput(), &slog.HandlerOptions{Level: level}))
 
 	// This needs no settings. Its second copy runs as an administrator in another folder.
 	if cmd == "autostart" {
@@ -94,6 +113,18 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// clientCommand finds a command that only talks to a running service. It is nil for any other.
+func clientCommand(name, envPath string) func(context.Context, []string) error {
+	if name == "mcp" {
+		return func(ctx context.Context, args []string) error { return mcpserver.Command(ctx, args, os.Stderr) }
+	}
+	command, ok := cli.Commands[name]
+	if !ok {
+		return nil
+	}
+	return func(ctx context.Context, args []string) error { return command.Run(ctx, envPath, args) }
 }
 
 // settingsLoader must run before waitForPredecessor. That wait removes

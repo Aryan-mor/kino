@@ -20,7 +20,7 @@ func TestPanelInfo(t *testing.T) {
 	if info.LocalURL != "http://localhost:8099" || !slices.Equal(info.LANURLs, []string{"http://192.168.1.4:8099"}) {
 		t.Errorf("addresses = %q, %v", info.LocalURL, info.LANURLs)
 	}
-	if info.Library != (libraryView{Movies: 1, Shows: 1, Episodes: 3}) {
+	if info.Library != (LibrarySize{Movies: 1, Shows: 1, Episodes: 3}) {
 		t.Errorf("library = %+v", info.Library)
 	}
 	if info.Cache != (cacheView{UsedBytes: 300, LimitBytes: 1000}) {

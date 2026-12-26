@@ -23,6 +23,7 @@
 | `internal/managed` | Downloads a pinned Jellyfin build, runs it on loopback, completes its first-run wizard |
 | `internal/seerr` | Downloads a pinned Seerr bundle (Seerr and the Node it needs, built in the `seerr-bundles` repository), runs it as a child process and finishes its setup with that Jellyfin as the media server. No Docker |
 | `internal/seerrapi` | The built-in request queue: the part of the Seerr API that players use, and the requests of the desktop app |
+| `internal/mcpserver`, `internal/cli` | `kino mcp` and the terminal commands. Clients of a running service over `internal/kinoapi` |
 | `internal/front` | One port for streams, the settings API, Seerr under `/seerr/`, and the media server: `jfapi`, or a reverse proxy to an external Jellyfin |
 | `internal/setup` | API of the first setup. It writes `.env` after checking the bots against the channel |
 | `internal/panel` | API of the settings: channel, mirrors, bots, sources, local files, downloads |
@@ -122,6 +123,19 @@ wants it. The event in a rule says at which step the action belongs. `playback.f
   its post in a shared library has to become ready.
 - Filters are not rules. Leaving out a country or a picture size is decided before a file enters the catalog.
 - The settings API has `GET`, `POST` and `DELETE /panel/rules`. `POST` replaces the whole list.
+
+### MCP server and terminal commands
+
+Both are clients of the running service. They never open its databases, so there is one place that checks
+rights and one process that writes.
+
+- `kino mcp` signs in as a user, with a token from Quick Connect. It calls the Jellyfin API and `/api/v1/` like
+  any app, and `/kino/status` and `/kino/rules` for what only administrators may do. Those two are the same
+  handlers as under `/panel`, behind `jfapi.Server.ForAdmins` instead of the panel code.
+- `kino users`, `library`, `request` and `rules` call `/panel` with the code next to the settings file.
+- Both start before the log is opened. `data/kino.log` belongs to the service, and standard output of
+  `kino mcp` holds nothing but the protocol.
+- A redirect is not followed, so a token cannot reach another server.
 
 The rest of this file about `.strm` files, probing and Jellyfin's caches is about an external Jellyfin.
 

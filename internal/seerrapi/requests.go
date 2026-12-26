@@ -63,6 +63,11 @@ type requestDTO struct {
 	SeasonCount   int                `json:"seasonCount"`
 	RequestedBy   *userDTO           `json:"requestedBy"`
 	ModifiedBy    *userDTO           `json:"modifiedBy"`
+	// These three are Kino's own: Seerr leaves the title to a second request, and has one number for
+	// "waits for approval" and "not searched yet".
+	Title string `json:"title,omitempty"`
+	Year  int    `json:"year,omitempty"`
+	State Status `json:"state"`
 }
 
 // deletedUser stands in for an account that is gone. Apps read the name without checking for one.
@@ -76,6 +81,7 @@ func (k *known) request(r *Request) requestDTO {
 	out := requestDTO{
 		ID: r.ID, Status: r.Status.request(), Type: r.Type, CreatedAt: stamp(r.Created), UpdatedAt: stamp(r.Updated),
 		Media: k.plainMedia(r.key()), Seasons: []requestSeasonDTO{}, SeasonCount: len(r.Seasons), RequestedBy: by, ModifiedBy: by,
+		Title: r.Title, Year: r.Year, State: r.Status,
 	}
 	for _, s := range r.Seasons {
 		out.Seasons = append(out.Seasons, requestSeasonDTO{
