@@ -5,10 +5,7 @@ package home
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -138,32 +135,10 @@ func (s *Service) warn(err error) {
 
 // AddFolder remembers a folder and scans it.
 func (s *Service) AddFolder(raw string) error {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return errors.New("type the full path of a folder")
-	}
-	abs, err := filepath.Abs(raw)
+	next, err := localmedia.AddFolder(s.dirList(), raw, s.Exclude)
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(abs)
-	if err != nil || !info.IsDir() {
-		return errors.New("that folder does not exist on this computer")
-	}
-	for _, skip := range s.Exclude {
-		if skip != "" && localmedia.Within(skip, abs) {
-			return fmt.Errorf("%s holds the Telegram library or the downloads, which are handled already", skip)
-		}
-	}
-	s.mu.Lock()
-	for _, d := range s.dirs {
-		if d == abs {
-			s.mu.Unlock()
-			return errors.New("that folder is already in the list")
-		}
-	}
-	next := append(append([]string(nil), s.dirs...), abs)
-	s.mu.Unlock()
 	if err := s.persist(next); err != nil {
 		return err
 	}
@@ -176,20 +151,9 @@ func (s *Service) AddFolder(raw string) error {
 
 // RemoveFolder stops scanning a folder. Files already sent stay in the channel.
 func (s *Service) RemoveFolder(raw string) error {
-	abs, _ := filepath.Abs(raw)
-	s.mu.Lock()
-	var next []string
-	found := false
-	for _, d := range s.dirs {
-		if d == raw || d == abs {
-			found = true
-			continue
-		}
-		next = append(next, d)
-	}
-	s.mu.Unlock()
-	if !found {
-		return errors.New("that folder is not in the list")
+	next, err := localmedia.RemoveFolder(s.dirList(), raw)
+	if err != nil {
+		return err
 	}
 	if err := s.persist(next); err != nil {
 		return err
@@ -199,6 +163,12 @@ func (s *Service) RemoveFolder(raw string) error {
 	s.mu.Unlock()
 	s.kick()
 	return nil
+}
+
+func (s *Service) dirList() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dirs
 }
 
 func (s *Service) persist(dirs []string) error {

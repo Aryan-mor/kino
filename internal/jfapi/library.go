@@ -292,11 +292,11 @@ func (b *builder) add(movies, shows, home *node, f media.File) {
 			kind = kindPhoto
 		}
 		name := reHomeTail.ReplaceAllString(strings.TrimSuffix(parts[1], path.Ext(parts[1])), "")
-		n = b.node(home, kind, fmt.Sprintf("home:%d/%d", f.ChannelID, f.MessageID), name)
+		n = b.node(home, kind, "home:"+f.Ref(), name)
 	default:
 		return
 	}
-	n.Files = append(n.Files, version{ID: b.lib.id(fmt.Sprintf("file:%d/%d", f.ChannelID, f.MessageID)), File: f})
+	n.Files = append(n.Files, version{ID: b.lib.id("file:" + f.Ref()), File: f})
 }
 
 func seasonName(number int) string {

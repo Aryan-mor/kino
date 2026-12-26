@@ -830,5 +830,8 @@
   "Nothing is cached.": "Nichts im Cache.",
   "Delete from the cache?": "Aus dem Cache löschen?",
   "This deletes {{what}} ({{size}}) from the cache. The videos stay in Telegram and are downloaded again when you watch them.": "{{what}} ({{size}}) wird aus dem Cache gelöscht. Die Videos bleiben in Telegram und werden beim Ansehen erneut geladen.",
-  "Freed {{size}}": "{{size}} freigegeben"
+  "Freed {{size}}": "{{size}} freigegeben",
+  "Play from this computer": "Von diesem Computer abspielen",
+  "The videos in these folders are in your library beside the ones in Telegram. They are played from this computer and never uploaded, so they are there only while it is on.": "Die Videos in diesen Ordnern stehen in deiner Bibliothek neben denen in Telegram. Sie werden von diesem Computer abgespielt und nie hochgeladen. Deshalb sind sie nur da, solange er läuft.",
+  "To move videos into your Telegram channel instead, use Local files.": "Um Videos stattdessen in deinen Telegram-Kanal zu verschieben, nutze „Lokale Dateien“."
 }

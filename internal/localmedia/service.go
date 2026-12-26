@@ -152,35 +152,10 @@ func (s *Service) Dirs() []string {
 
 // AddFolder starts scanning a folder and remembers it in the settings file.
 func (s *Service) AddFolder(raw string) error {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return errors.New("type the full path of a folder")
-	}
-	if strings.ContainsAny(raw, "|\"'`\r\n") || strings.Contains(raw, " #") {
-		return errors.New("that path has a character the settings file cannot hold: | \" ' ` or a space before #")
-	}
-	abs, err := filepath.Abs(raw)
+	next, err := AddFolder(s.Dirs(), raw, s.Exclude)
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(abs)
-	if err != nil || !info.IsDir() {
-		return errors.New("that folder does not exist on this computer")
-	}
-	for _, skip := range s.Exclude {
-		if skip != "" && Within(skip, abs) {
-			return fmt.Errorf("%s holds the Telegram library or the downloads, which are handled already", skip)
-		}
-	}
-	s.mu.Lock()
-	for _, d := range s.dirs {
-		if sameDir(d, abs) {
-			s.mu.Unlock()
-			return errors.New("that folder is already in the list")
-		}
-	}
-	next := append(append([]string(nil), s.dirs...), abs)
-	s.mu.Unlock()
 	if err := s.persist(next); err != nil {
 		return err
 	}
@@ -193,19 +168,9 @@ func (s *Service) AddFolder(raw string) error {
 
 // RemoveFolder stops scanning a folder. Files in it are not touched, and rows already sent stay.
 func (s *Service) RemoveFolder(raw string) error {
-	s.mu.Lock()
-	var next []string
-	found := false
-	for _, d := range s.dirs {
-		if sameDir(d, raw) {
-			found = true
-			continue
-		}
-		next = append(next, d)
-	}
-	s.mu.Unlock()
-	if !found {
-		return errors.New("that folder is not in the list")
+	next, err := RemoveFolder(s.Dirs(), raw)
+	if err != nil {
+		return err
 	}
 	if err := s.persist(next); err != nil {
 		return err
@@ -230,15 +195,6 @@ func (s *Service) persist(dirs []string) error {
 		return nil
 	}
 	return setup.UpdateEnv(s.EnvPath, map[string]string{EnvKey: strings.Join(dirs, "|")})
-}
-
-func sameDir(a, b string) bool {
-	x, err1 := filepath.Abs(a)
-	y, err2 := filepath.Abs(b)
-	if err1 != nil || err2 != nil {
-		return a == b
-	}
-	return Within(x, y) && Within(y, x)
 }
 
 // FileView is one file as the panel shows it.

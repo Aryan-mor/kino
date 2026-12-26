@@ -830,5 +830,8 @@
   "Nothing is cached.": "Önbellekte bir şey yok.",
   "Delete from the cache?": "Önbellekten silinsin mi?",
   "This deletes {{what}} ({{size}}) from the cache. The videos stay in Telegram and are downloaded again when you watch them.": "{{what}} ({{size}}) önbellekten silinir. Videolar Telegram’da kalır ve izlediğinizde yeniden indirilir.",
-  "Freed {{size}}": "{{size}} boşaltıldı"
+  "Freed {{size}}": "{{size}} boşaltıldı",
+  "Play from this computer": "Bu bilgisayardan oynat",
+  "The videos in these folders are in your library beside the ones in Telegram. They are played from this computer and never uploaded, so they are there only while it is on.": "Bu klasörlerdeki videolar, Telegram'dakilerin yanında kitaplığınızda yer alır. Bu bilgisayardan oynatılır ve hiç yüklenmez, bu yüzden yalnızca bilgisayar açıkken kullanılabilir.",
+  "To move videos into your Telegram channel instead, use Local files.": "Videoları bunun yerine Telegram kanalınıza taşımak için Yerel dosyalar ekranını kullanın."
 }

@@ -36,6 +36,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/lang"
 	"github.com/Aryan-mor/kino/internal/library"
 	"github.com/Aryan-mor/kino/internal/localmedia"
+	"github.com/Aryan-mor/kino/internal/localplay"
 	"github.com/Aryan-mor/kino/internal/managed"
 	"github.com/Aryan-mor/kino/internal/media"
 	"github.com/Aryan-mor/kino/internal/mirror"
@@ -47,6 +48,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/setup"
 	"github.com/Aryan-mor/kino/internal/share"
 	"github.com/Aryan-mor/kino/internal/sign"
+	"github.com/Aryan-mor/kino/internal/storage"
 	"github.com/Aryan-mor/kino/internal/subarchive"
 	"github.com/Aryan-mor/kino/internal/subtitles"
 	"github.com/Aryan-mor/kino/internal/tgpool"
@@ -325,10 +327,20 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 			return *msgs[0].File, nil
 		},
 	}
+	var played *localplay.Service
+	if cfg.Standalone() {
+		if played, err = openPlayed(ctx, cfg, envPath, log); err != nil {
+			return err
+		}
+		defer played.Cat.Close()
+		streaming.LocalFiles, streaming.Backends = played.Cat, map[string]storage.Backend{localplay.Name: played.Files}
+	} else if len(cfg.LibraryDirs) > 0 {
+		log.Warn("LIBRARY_DIRS is ignored with an external Jellyfin, add the folders there instead")
+	}
 	gw := gateway.Handler(engine, cat, streaming, log)
 	var own *builtin
 	if cfg.Standalone() {
-		if own, err = openBuiltin(ctx, cfg, cat, homeCat, pool, gateway.NewFileServer(engine, streaming, log), log); err != nil {
+		if own, err = openBuiltin(ctx, cfg, cat, homeCat, played, pool, gateway.NewFileServer(engine, streaming, log), log); err != nil {
 			return err
 		}
 		defer own.store.Close()
@@ -466,9 +478,12 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 	var prober *jellyfin.Prober
 	var files preparer
 	if own != nil {
-		if files, err = own.preparer(ctx, cfg, envPath, cat, pool, users, engine, lib, log); err != nil {
+		mine, err := own.preparer(ctx, cfg, envPath, cat, pool, users, engine, lib, log)
+		if err != nil {
 			return err
 		}
+		files = mine
+		go mine.runPlayed(ctx, played, streamBase, token, log)
 		go own.refreshMetadata(ctx, log)
 		go own.answerSearches(ctx, cfg.GatewayListen, log)
 	}
@@ -657,12 +672,7 @@ func startHome(cfg config.Config, envPath string, cat *catalog.Catalog, users *t
 func startLocal(cfg config.Config, envPath string, cat *catalog.Catalog, pool *tgpool.Pool, users *tguser.Manager, log *slog.Logger) *localmedia.Service {
 	svc := localmedia.New(cfg.LocalMediaDirs)
 	svc.Cat, svc.EnvPath, svc.Log = cat, envPath, log
-	// The Telegram library of .strm files and this program's own data are never listed.
-	for _, dir := range []string{cfg.LibraryDir, cfg.DataDir} {
-		if abs, err := filepath.Abs(dir); err == nil {
-			svc.Exclude = append(svc.Exclude, abs)
-		}
-	}
+	svc.Exclude = ownFolders(cfg)
 	if users != nil {
 		svc.Accounts = users
 		svc.Worker = &autoupload.Worker{Cat: cat, Sessions: users, Verify: pool, Log: log}

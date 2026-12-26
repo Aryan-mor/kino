@@ -830,5 +830,8 @@
   "Nothing is cached.": "چیزی در کش نیست.",
   "Delete from the cache?": "از کش پاک شود؟",
   "This deletes {{what}} ({{size}}) from the cache. The videos stay in Telegram and are downloaded again when you watch them.": "{{what}} ({{size}}) از کش پاک می‌شود. ویدیوها در تلگرام می‌مانند و موقع تماشا دوباره دانلود می‌شوند.",
-  "Freed {{size}}": "{{size}} آزاد شد"
+  "Freed {{size}}": "{{size}} آزاد شد",
+  "Play from this computer": "پخش از همین رایانه",
+  "The videos in these folders are in your library beside the ones in Telegram. They are played from this computer and never uploaded, so they are there only while it is on.": "ویدیوهای این پوشه‌ها کنار ویدیوهای تلگرام در کتابخانهٔ شما هستند. از همین رایانه پخش می‌شوند و هیچ‌وقت آپلود نمی‌شوند، پس فقط وقتی در دسترس‌اند که رایانه روشن باشد.",
+  "To move videos into your Telegram channel instead, use Local files.": "اگر می‌خواهید ویدیوها را به کانال تلگرام خود ببرید، از «فایل‌های محلی» استفاده کنید."
 }

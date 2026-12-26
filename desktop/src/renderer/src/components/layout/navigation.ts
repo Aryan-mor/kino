@@ -2,6 +2,7 @@ import {
   Bot,
   CloudUpload,
   Filter,
+  FolderOpen,
   HardDrive,
   Home,
   Images,
@@ -60,6 +61,7 @@ const automationItems = ({ local, pace, telegram }: ServiceState): NavItem[] => 
   { path: "/subtitles", label: t("Subtitles"), icon: Languages },
   { path: "/auto-filter", label: t("Auto-add filter"), icon: Filter },
   { path: "/rules", label: t("Rules"), icon: Workflow },
+  { path: "/library-folders", label: t("Play from this computer"), icon: FolderOpen },
   ...(pace != null && telegram.length > 0
     ? [{ path: "/upload-pace", label: t("Upload pace"), icon: CloudUpload }]
     : []),

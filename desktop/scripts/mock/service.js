@@ -1,6 +1,7 @@
 import http from "node:http";
 import * as backup from "./backup.js";
 import * as panel from "./data.js";
+import * as folders from "./folders.js";
 import * as requests from "./requests.js";
 import * as rules from "./rules.js";
 import * as setup from "./setup.js";
@@ -13,6 +14,7 @@ const reads = {
   ...users.reads,
   ...backup.reads,
   ...rules.reads,
+  ...folders.reads,
 };
 const changes = {
   ...panel.changes,
@@ -21,6 +23,7 @@ const changes = {
   ...users.changes,
   ...backup.changes,
   ...rules.changes,
+  ...folders.changes,
 };
 
 const CODE = "0".repeat(32);

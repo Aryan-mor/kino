@@ -1,17 +1,26 @@
 // Package media holds the types shared across the service.
 package media
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // BlockSize is the unit of every Telegram read and of the disk cache.
 const BlockSize int64 = 1 << 20
 
 // File is one video document in the channel, addressed by its message id.
+//
+// A file that is not in Telegram has a Backend and a Key instead. Its MessageID is only a number in
+// its own catalog, its ChannelID is zero, and its DocID is negative and changes with the content.
 type File struct {
 	MessageID int
 	ChannelID int64
 	DocID     int64
 	Size      int64
+	// Backend names where the file is kept, and Key names it there. Both are empty for Telegram.
+	Backend string
+	Key     string
 	// Width and Height are the picture size in pixels. Telegram sends them for a video,
 	// and a header read fills them when the name does not say. Zero means unknown.
 	Width    int
@@ -43,6 +52,15 @@ type File struct {
 	ReplyTo int
 	// Edited is when the caption was last edited, or zero for a message that never was.
 	Edited time.Time
+}
+
+// Ref names the file for good. Watch progress hangs on it, so it must never change for a file that
+// stays where it is.
+func (f File) Ref() string {
+	if f.Backend == "" {
+		return fmt.Sprintf("%d/%d", f.ChannelID, f.MessageID)
+	}
+	return f.Backend + ":" + f.Key
 }
 
 // Values of File.ExtractState.

@@ -20,6 +20,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/indexer"
 	"github.com/Aryan-mor/kino/internal/jfapi"
 	"github.com/Aryan-mor/kino/internal/library"
+	"github.com/Aryan-mor/kino/internal/localplay"
 	"github.com/Aryan-mor/kino/internal/managed"
 	"github.com/Aryan-mor/kino/internal/media"
 	"github.com/Aryan-mor/kino/internal/panel"
@@ -70,6 +71,8 @@ type builtin struct {
 	indexer atomic.Pointer[indexer.Indexer]
 	events  *events.Bus
 	rules   *rules.Book
+	// played holds the videos of folders on this computer.
+	played *localplay.Service
 }
 
 func builtinCredentialsFile(cfg config.Config) string {
@@ -78,14 +81,15 @@ func builtinCredentialsFile(cfg config.Config) string {
 
 func databaseFile(cfg config.Config) string { return filepath.Join(cfg.DataDir, "kino.db") }
 
-// openBuiltin starts the built-in media server over the main catalog and, when there is one, the
-// personal one. The caller closes its store.
-func openBuiltin(ctx context.Context, cfg config.Config, cat, homeCat *catalog.Catalog, pool *tgpool.Pool, streams *gateway.FileServer, log *slog.Logger) (*builtin, error) {
+// openBuiltin starts the built-in media server over the main catalog, the local files and, when there
+// is one, the personal catalog. The caller closes its store.
+func openBuiltin(ctx context.Context, cfg config.Config, cat, homeCat *catalog.Catalog, played *localplay.Service, pool *tgpool.Pool, streams *gateway.FileServer, log *slog.Logger) (*builtin, error) {
 	store, err := jfapi.OpenStore(databaseFile(cfg))
 	if err != nil {
 		return nil, fmt.Errorf("open the user database: %w", err)
 	}
-	b := &builtin{store: store, events: events.New(log)}
+	b := &builtin{store: store, events: events.New(log), played: played}
+	played.Events = b.events
 	if err := b.start(ctx, cfg, cat, homeCat, pool, streams, log); err != nil {
 		store.Close()
 		return nil, err
@@ -113,7 +117,7 @@ func (b *builtin) start(ctx context.Context, cfg config.Config, cat, homeCat *ca
 		Language: cfg.SubtitleLanguage, Log: log,
 	}
 	options := jfapi.Options{
-		Store: b.store, Files: []jfapi.Files{cat}, Streams: streams, Subtitles: b.subs, ChannelID: cfg.ChannelID,
+		Store: b.store, Files: []jfapi.Files{cat, b.played.Cat}, Streams: streams, Subtitles: b.subs, ChannelID: cfg.ChannelID,
 		Thumbnail: pool.Thumbnail, ImageDir: filepath.Join(cfg.DataDir, "images"), LibraryDir: cfg.LibraryDir,
 		Language: cfg.SubtitleLanguage, Events: b.events, Log: log,
 	}
@@ -166,6 +170,7 @@ func (b *builtin) panel(cfg config.Config, cache *blockstore.Store) setup.Mounte
 		&jfapi.Panel{Server: b.api, Login: b.login},
 		&indexer.Panel{Indexer: b.indexer.Load},
 		b.rulesPanel(cfg),
+		&localplay.Panel{Service: b.played},
 	}
 }
 
@@ -254,7 +259,7 @@ func (b *builtin) refreshMetadata(ctx context.Context, log *slog.Logger) {
 }
 
 // preparer measures new files and finds their subtitles. ffprobe is used when it is installed.
-func (b *builtin) preparer(ctx context.Context, cfg config.Config, envPath string, cat *catalog.Catalog, pool *tgpool.Pool, users *tguser.Manager, engine *gateway.Engine, lib *library.Library, log *slog.Logger) (preparer, error) {
+func (b *builtin) preparer(ctx context.Context, cfg config.Config, envPath string, cat *catalog.Catalog, pool *tgpool.Pool, users *tguser.Manager, engine *gateway.Engine, lib *library.Library, log *slog.Logger) (ownFiles, error) {
 	worker := &prepare.Worker{
 		Catalog: cat, Store: b.subs, Window: engine, StreamURL: lib.StreamURL, Settings: envPath,
 		Rules: b.rules, Events: b.events, Log: log,
@@ -272,7 +277,7 @@ func (b *builtin) preparer(ctx context.Context, cfg config.Config, envPath strin
 	if cfg.SubtitleLanguage == "" {
 		log.Info("SUBTITLE_LANGUAGE is not set, so no subtitles are searched")
 	} else if worker.Resolver, err = newResolver(ctx, cfg, cat, pool, users, tools, b.api.Favorites, log); err != nil {
-		return nil, err
+		return ownFiles{}, err
 	}
 	return ownFiles{worker: worker, api: b.api}, nil
 }

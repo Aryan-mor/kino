@@ -14,6 +14,7 @@ import { CachePage } from "@/features/cache/cache-page";
 import { ChannelPage } from "@/features/channel/channel-page";
 import { ConnectionPage } from "@/features/connection/connection-page";
 import { HomeVideosPage } from "@/features/home-videos/home-videos-page";
+import { LibraryFoldersPage } from "@/features/library-folders/library-folders-page";
 import { LocalFilesPage } from "@/features/local-files/local-files-page";
 import { LogDetailsPage } from "@/features/logs/log-details-page";
 import { LogsPage } from "@/features/logs/logs-page";
@@ -82,6 +83,7 @@ export const Panel = ({ serviceVersion }: { serviceVersion: string }) => {
             <Route path="logs/details" element={<LogDetailsPage />} />
             <Route path="auto-filter" element={<AutoFilterPage />} />
             <Route path="rules" element={<RulesPage />} />
+            <Route path="library-folders" element={<LibraryFoldersPage />} />
             <Route path="sources" element={<TabbedScreens screens={sourceScreens()} />}>
               <Route index element={<Navigate to="files" replace />} />
               <Route path="files" element={<SourcesPage key="files" kind="files" />} />

@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/Aryan-mor/kino/internal/media"
+	"github.com/Aryan-mor/kino/internal/storage"
 )
 
 const (
@@ -18,6 +19,9 @@ const (
 // Warm reads what a player asks for first into the cache. The blocks come one after another, so the
 // film that plays now keeps its speed.
 func (s *FileServer) Warm(ctx context.Context, f media.File) error {
+	if f.Backend != "" {
+		return nil
+	}
 	for _, block := range warmBlocks(f.Size) {
 		if s.engine.store.Has(f.DocID, block) {
 			continue
@@ -40,8 +44,11 @@ func warmBlocks(size int64) []int64 {
 	return out
 }
 
-// Open reads parts of a file through the cache.
+// Open reads parts of a file, one from Telegram through the cache.
 func (s *FileServer) Open(ctx context.Context, f media.File) io.ReaderAt {
+	if f.Backend != "" {
+		return storage.NewReader(ctx, s.backend(f), f.Key, f.Size)
+	}
 	return &readerAt{ctx: ctx, engine: s.engine, file: f}
 }
 
