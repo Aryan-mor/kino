@@ -495,7 +495,11 @@ func (b *bot) getBlock(ctx context.Context, messageID int, docID, offset int64, 
 	if err != nil {
 		return nil, err
 	}
-	return readFile(ctx, api, loc.input, offset, limit)
+	data, err := readFile(ctx, api, loc.input, offset, limit)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", media.ErrDownload, err)
+	}
+	return data, nil
 }
 
 func (b *bot) thumbnail(ctx context.Context, messageID int) ([]byte, error) {

@@ -2,9 +2,14 @@
 package media
 
 import (
+	"errors"
 	"fmt"
 	"time"
 )
+
+// ErrDownload marks a file whose bytes Telegram did not give, as opposed to a failure to find
+// its message.
+var ErrDownload = errors.New("cannot download the file")
 
 // BlockSize is the unit of every Telegram read and of the disk cache.
 const BlockSize int64 = 1 << 20
