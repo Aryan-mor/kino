@@ -135,6 +135,14 @@ func (f *follow) season(number int) (listedSeason, bool) {
 	return f.seasons[i], true
 }
 
+// coming reports that episodes of these seasons did not air yet.
+func (f *follow) coming(seasons []Season, today string) bool {
+	return slices.ContainsFunc(numbersOf(seasons), func(number int) bool {
+		listed, ok := f.season(number)
+		return ok && len(listed.aired(today)) < listed.Count
+	})
+}
+
 // complete reports that nothing that aired is missing from these seasons. Every one of them must
 // have something, because a season that did not air yet still has to be followed.
 func (f *follow) complete(t *jfapi.Title, seasons []Season, today string) bool {

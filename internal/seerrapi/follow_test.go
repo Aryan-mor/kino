@@ -155,6 +155,48 @@ func TestAFinishedSeriesGetsTheEpisodesThatAirLater(t *testing.T) {
 	f.want("after it", Pending, "1x4 1x5", "")
 }
 
+// A series stays followed while episodes are to come, though nothing of it is missing now.
+func TestASeriesWithEpisodesToComeIsFollowed(t *testing.T) {
+	f := newFollowRig(t)
+	f.lists([]string{"2026-03-01", "2026-03-20"})
+	f.signIn(adminName).request(`{"mediaType":"tv","mediaId":700,"seasons":[1]}`)
+	f.next()
+	f.arrives(1, 1)
+	f.want("all that aired is there", Available, "", "")
+	followed := func() int {
+		t.Helper()
+		requests, err := f.service.Followed(f.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(requests)
+	}
+	if n := followed(); n != 1 {
+		t.Fatalf("followed %d with an episode to come", n)
+	}
+	f.now = f.now.AddDate(0, 0, 20)
+	f.arrives(1, 2)
+	f.want("the last one arrived", Available, "", "")
+	if n := followed(); n != 0 {
+		t.Fatalf("followed %d with nothing to come", n)
+	}
+
+	// With later seasons on, it is let go until one airs.
+	if err := f.service.store.follow(f.Context(), f.only().ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.refresh()
+	if n := followed(); n != 0 {
+		t.Fatalf("followed %d while no later season is out", n)
+	}
+	f.lists([]string{"2026-03-01", "2026-03-20"}, []string{f.now.AddDate(0, 0, 1).Format(time.DateOnly)})
+	f.tomorrow()
+	f.refresh()
+	if n := followed(); n != 1 {
+		t.Fatalf("followed %d after a later season aired", n)
+	}
+}
+
 func TestARemovedEpisodeComesBackOnlyWhenAsked(t *testing.T) {
 	f := newFollowRig(t)
 	f.lists([]string{"2026-03-01", "2026-03-02", "2026-03-20"})

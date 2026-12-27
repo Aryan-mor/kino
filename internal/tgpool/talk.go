@@ -28,6 +28,39 @@ func (p *Pool) TalkToBot(ctx context.Context, username, text string, wait time.D
 	if b == nil {
 		return "", errors.New("no bot is connected")
 	}
+	return b.talk(ctx, username, text, wait)
+}
+
+// TalkToBotAs is TalkToBot from one chosen library bot.
+func (p *Pool) TalkToBotAs(ctx context.Context, botID int64, username, text string, wait time.Duration) (string, error) {
+	b, err := p.findBot(botID)
+	if err != nil {
+		return "", err
+	}
+	talkMu.Lock()
+	defer talkMu.Unlock()
+	return b.talk(ctx, username, text, wait)
+}
+
+// BotUserID is the Telegram id of the bot with a username, as one library bot sees it.
+func (p *Pool) BotUserID(ctx context.Context, botID int64, username string) (int64, error) {
+	b, err := p.findBot(botID)
+	if err != nil {
+		return 0, err
+	}
+	api, _, err := b.conn()
+	if err != nil {
+		return 0, err
+	}
+	in, err := resolveBot(ctx, api, username)
+	if err != nil {
+		return 0, err
+	}
+	return in.UserID, nil
+}
+
+// talk is one conversation with another bot. The caller holds talkMu.
+func (b *bot) talk(ctx context.Context, username, text string, wait time.Duration) (string, error) {
 	api, _, err := b.conn()
 	if err != nil {
 		return "", err
@@ -36,31 +69,12 @@ func (p *Pool) TalkToBot(ctx context.Context, username, text string, wait time.D
 	if _, err := rand.Read(raw[:]); err != nil {
 		return "", err
 	}
-	res, err := api.ContactsResolveUsername(ctx, &tg.ContactsResolveUsernameRequest{Username: strings.TrimPrefix(username, "@")})
+	in, err := resolveBot(ctx, api, username)
 	if err != nil {
 		return "", err
 	}
-	peer, ok := res.Peer.(*tg.PeerUser)
-	if !ok {
-		return "", errors.New("that name is not a bot")
-	}
-	var in *tg.InputPeerUser
-	for _, user := range res.Users {
-		u, ok := user.(*tg.User)
-		if !ok || u.ID != peer.UserID {
-			continue
-		}
-		if !u.Bot {
-			return "", errors.New("that name is not a bot")
-		}
-		in = &tg.InputPeerUser{UserID: u.ID, AccessHash: u.AccessHash}
-		break
-	}
-	if in == nil {
-		return "", errors.New("that name is not a bot")
-	}
 	// Telegram does not let a bot read a chat's history, so the answer is taken from the updates.
-	replies, stop := b.inbox.expect(peer.UserID)
+	replies, stop := b.inbox.expect(in.UserID)
 	defer stop()
 	sent, err := api.MessagesSendMessage(ctx, &tg.MessagesSendMessageRequest{
 		Peer: in, Message: text, RandomID: int64(binary.LittleEndian.Uint64(raw[:])),
@@ -69,6 +83,22 @@ func (p *Pool) TalkToBot(ctx context.Context, username, text string, wait time.D
 		return "", err
 	}
 	return answerAfter(ctx, replies, sentPrivateID(sent), wait)
+}
+
+func resolveBot(ctx context.Context, api *tg.Client, username string) (*tg.InputPeerUser, error) {
+	res, err := api.ContactsResolveUsername(ctx, &tg.ContactsResolveUsernameRequest{Username: strings.TrimPrefix(username, "@")})
+	if err != nil {
+		return nil, err
+	}
+	peer, ok := res.Peer.(*tg.PeerUser)
+	if ok {
+		for _, user := range res.Users {
+			if u, ok := user.(*tg.User); ok && u.ID == peer.UserID && u.Bot {
+				return &tg.InputPeerUser{UserID: u.ID, AccessHash: u.AccessHash}, nil
+			}
+		}
+	}
+	return nil, errors.New("that name is not a bot")
 }
 
 // answerAfter returns the first reply newer than the message that was sent. An older one answers a
@@ -89,6 +119,24 @@ func answerAfter(ctx context.Context, replies <-chan Private, sent int, wait tim
 			return "", ctx.Err()
 		}
 	}
+}
+
+// ReadyBotID is the id of a library bot that is connected, or 0.
+func (p *Pool) ReadyBotID() int64 {
+	if b := p.readyBot(); b != nil {
+		return b.id
+	}
+	return 0
+}
+
+// BotReady reports that a library bot is connected.
+func (p *Pool) BotReady(botID int64) bool {
+	b, err := p.findBot(botID)
+	if err != nil {
+		return false
+	}
+	_, _, err = b.conn()
+	return err == nil
 }
 
 func (p *Pool) readyBot() *bot {
