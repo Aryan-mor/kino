@@ -43,6 +43,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/naming"
 	"github.com/Aryan-mor/kino/internal/newsfeed"
 	"github.com/Aryan-mor/kino/internal/panel"
+	"github.com/Aryan-mor/kino/internal/prepare"
 	"github.com/Aryan-mor/kino/internal/rules"
 	"github.com/Aryan-mor/kino/internal/seerr"
 	"github.com/Aryan-mor/kino/internal/setup"
@@ -387,7 +388,19 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 			search.Scan = seerrScan(seerrTarget.String(), key, log)
 		}
 	}
-	watchTags(ctx, cfg, cat, pool, asked, search, log)
+	// The preparer is made here, because the index is told which subtitles its files are missing.
+	var mine ownFiles
+	var subtitled []*prepare.Worker
+	if own != nil {
+		if mine, err = own.preparer(ctx, cfg, envPath, cat, pool, users, engine, lib, log); err != nil {
+			return err
+		}
+		channel := mine.retrier()
+		local := *channel
+		local.Catalog = played.Cat
+		subtitled = []*prepare.Worker{channel, &local}
+	}
+	watchTags(ctx, cfg, cat, pool, users, asked, search, subtitled, log)
 	go search.Run(ctx)
 	// A failed group setup must not stop playback. The library then runs as a plain channel, and
 	// the panel shows what went wrong.
@@ -493,10 +506,6 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 	// describe says which title a video is, for the tracks taken out of it.
 	var describe func(context.Context, media.File, jellyfin.Located, string) subtitles.Meta
 	if own != nil {
-		mine, err := own.preparer(ctx, cfg, envPath, cat, pool, users, engine, lib, log)
-		if err != nil {
-			return err
-		}
 		files = mine
 		mine.worker.Share = share
 		describe = func(ctx context.Context, f media.File, _ jellyfin.Located, _ string) subtitles.Meta {

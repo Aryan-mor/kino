@@ -573,6 +573,10 @@ in the list of channels that move to another account.
   is the queue of links: the publisher of the mirror links also hands these to the hashtag index.
 - **Lookup.** The order is: the user's own files, a shared subtitle made by a person, the sites, a shared machine
   translation, translating. A video that takes no translation is not given a shared machine one either.
+- **Announcements.** The keeper that subscribes to requested titles (`internal/hashindex/watch.go`) also subscribes to
+  the missing subtitles: `#sub_tm_m_<id>_<lang>_*`, or `#sub_tm_tv_<id>_*_<lang>_*` for a whole series. One keeper does
+  both, because a library bot has one handler per index bot and 500 subscriptions. An announced subtitle makes the files
+  it may fill due, and `Worker.Retry` checks them like on any other day (`internal/prepare/missing.go`).
 - **The index bot's answer** reaches a library bot as an update. Telegram does not let a bot read a chat's history.
 - **A stranger's file is checked.** Only `.srt` and `.ass` up to 1 MiB, the same size or the same picture size as the
   video, at least 20 lines of text in the language, and times that fit the running time. The embedded timing is not

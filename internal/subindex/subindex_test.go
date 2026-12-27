@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -122,11 +123,16 @@ type fakePosts struct {
 	files     map[int]string
 	opened    []int
 	signedOut bool
+	busy      int // how many times the account is busy before it answers
 }
 
 func (f *fakePosts) HasAccount() bool { return !f.signedOut }
 
 func (f *fakePosts) PostsByLink(_ context.Context, refs []tguser.PostRef) ([]tguser.SearchHit, error) {
+	if f.busy > 0 {
+		f.busy--
+		return nil, tguser.ErrNoFreeSession
+	}
 	var hits []tguser.SearchHit
 	for _, ref := range refs {
 		hits = append(hits, tguser.SearchHit{MessageID: ref.Message, Name: "a.srt", Caption: f.captions[ref.Message]})
@@ -264,5 +270,85 @@ func TestLookupLeavesAFailingIndexAlone(t *testing.T) {
 	source.Lookup(context.Background(), m, "de", false, 0)
 	if index.asked != 2 {
 		t.Errorf("asked %d times", index.asked)
+	}
+}
+
+// The index matches a pattern with * against the whole tag, as path.Match does.
+func TestAPatternCoversItsSubtitleOnly(t *testing.T) {
+	for _, c := range []struct {
+		key     Key
+		yes, no []string
+	}{
+		{Key{TMDB: 603, Language: "fi"}, []string{"#sub_tm_m_603_fi_s9", "#sub_tm_m_603_fi_mt_s9"},
+			[]string{"#sub_tm_m_603_fil_s9", "#sub_tm_m_6030_fi_s9"}},
+		{Key{TMDB: 5, Season: 1, Episode: 2, Language: "fi"}, []string{"#sub_tm_tv_5_1_2_fi_s9", "#sub_tm_tv_5_3_4_fi_mt_s9"},
+			[]string{"#sub_tm_tv_5_1_2_fil_s9", "#sub_tm_tv_50_1_2_fi_s9"}},
+	} {
+		for want, tags := range map[bool][]string{true: c.yes, false: c.no} {
+			for _, tag := range tags {
+				if got, err := path.Match(c.key.Pattern(), tag); got != want || err != nil {
+					t.Errorf("%s and %s: %v, %v", c.key.Pattern(), tag, got, err)
+				}
+			}
+		}
+	}
+}
+
+func TestAForgottenAnswerIsAskedAgain(t *testing.T) {
+	index := &fakeIndex{}
+	posts := &fakePosts{captions: map[int]string{1: "#sub_tm_m_603_de_s9"}, files: map[int]string{1: german()}}
+	source := &Source{Index: index, Posts: posts, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	m := subtitles.Meta{TMDB: 603, Size: 9}
+	find := func() *subtitles.SubFile { return source.Lookup(context.Background(), m, "de", false, 90*60) }
+
+	find()
+	index.entries = []hashindex.Entry{{Channel: "subs", Message: 1, Tag: "#sub_tm_m_603_de_s9"}}
+	if find() != nil {
+		t.Fatal("the answer was not remembered")
+	}
+	source.Announce(nil)
+	if find() == nil {
+		t.Error("the announced subtitle was not found")
+	}
+}
+
+func TestOnlyAnAnnouncedLookupWaitsForABusyAccount(t *testing.T) {
+	index := &fakeIndex{entries: []hashindex.Entry{{Channel: "subs", Message: 1, Tag: "#sub_tm_m_603_de_s9"}}}
+	posts := &fakePosts{captions: map[int]string{1: "#sub_tm_m_603_de_s9"}, files: map[int]string{1: german()}, busy: 2}
+	now := time.Now()
+	source := &Source{
+		Index: index, Posts: posts, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), BusyWait: time.Millisecond,
+		Now: func() time.Time { return now },
+	}
+	find := func() *subtitles.SubFile {
+		return source.Lookup(context.Background(), subtitles.Meta{TMDB: 603, Size: 9}, "de", false, 90*60)
+	}
+	if find() != nil || posts.busy != 1 {
+		t.Fatalf("an ordinary lookup waited, %d left", posts.busy)
+	}
+	source.Announce([]string{"#sub_tm_m_603_de"})
+	// Every lookup of the announced subtitle waits, such as that of a second copy of the film.
+	for range 2 {
+		posts.busy = 2
+		if find() == nil {
+			t.Fatal("the busy account was not asked again")
+		}
+	}
+	now = now.Add(awaitFor)
+	posts.busy = 1
+	if find() != nil {
+		t.Error("a lookup long after the announcement waited")
+	}
+}
+
+func TestAnAnnouncementKeepsThePauseOfTheIndex(t *testing.T) {
+	now := time.Now()
+	source := &Source{
+		Index: &fakeIndex{err: errors.New("slow down")}, Posts: &fakePosts{}, Now: func() time.Time { return now },
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	source.Lookup(context.Background(), subtitles.Meta{TMDB: 603}, "de", false, 0)
+	if got := source.Announce(nil); !got.Equal(now.Add(pause)) {
+		t.Errorf("asked again at %v, not after the pause", got)
 	}
 }
