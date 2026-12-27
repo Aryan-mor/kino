@@ -3,6 +3,7 @@ package intake
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -10,6 +11,23 @@ import (
 	"github.com/Aryan-mor/kino/internal/indexqual"
 	"github.com/Aryan-mor/kino/internal/media"
 )
+
+var errTimeout = fmt.Errorf("%w: rpc error code -503: Timeout", media.ErrDownload)
+
+func TestAFailedMessageLookupDoesNotMakeAFileRest(t *testing.T) {
+	w := newWorld()
+	w.put(film(10, 1000, "The Matrix (1999).mkv", ""))
+	svc := newInstall(t, w, 11, newKey(t))
+	reads := 0
+	svc.Fingerprint = func(context.Context, media.File) (fileid.Sample, error) {
+		reads++
+		return fileid.Sample{}, errors.New("channels.getMessages: rpc error code -503: Timeout")
+	}
+	passes(t, 3, svc)
+	if reads < 2 {
+		t.Fatalf("read %d times in 3 passes, the file must not rest", reads)
+	}
+}
 
 func TestReadWaitGrowsAndThenDoubles(t *testing.T) {
 	day := 24 * time.Hour
@@ -29,7 +47,7 @@ func TestAnUnreadableFileRestsAndIsNeverRejected(t *testing.T) {
 	svc.Fingerprint = func(_ context.Context, f media.File) (fileid.Sample, error) {
 		reads++
 		if broken {
-			return fileid.Sample{}, errors.New("rpc error code -503: Timeout")
+			return fileid.Sample{}, errTimeout
 		}
 		return sampleOf(f), nil
 	}
@@ -60,7 +78,7 @@ type brokenBlocks struct{ reads int }
 
 func (b *brokenBlocks) FetchBlock(context.Context, int, int64, int64, int64) ([]byte, error) {
 	b.reads++
-	return nil, errors.New("rpc error code -503: Timeout")
+	return nil, errTimeout
 }
 
 // A name that gives no size is measured from the file, before anything claims it.

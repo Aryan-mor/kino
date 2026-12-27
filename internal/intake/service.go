@@ -514,7 +514,7 @@ func (s *Service) describe(ctx context.Context, file *media.File) (sign.Meta, bo
 	if s.Fingerprint != nil {
 		sample, err := s.Fingerprint(ctx, *file)
 		if err != nil {
-			return sign.Meta{}, false, unreadable{err}
+			return sign.Meta{}, false, readFailure(err)
 		}
 		hash, osdb = sample.Hash(), sample.OSDb()
 	}

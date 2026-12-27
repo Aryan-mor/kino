@@ -3,8 +3,11 @@ package intake
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"time"
+
+	"github.com/Aryan-mor/kino/internal/media"
 )
 
 // unreadable marks a file whose bytes Telegram did not give. Like a transient error it never
@@ -13,6 +16,14 @@ type unreadable struct{ err error }
 
 func (u unreadable) Error() string { return u.err.Error() }
 func (u unreadable) Unwrap() error { return u.err }
+
+// readFailure sorts a failed read: only bytes Telegram would not give make the file rest.
+func readFailure(err error) error {
+	if errors.Is(err, media.ErrDownload) {
+		return unreadable{err}
+	}
+	return transient{err}
+}
 
 // readWaits are the rests after the first failed reads of one file. After the last one the rest
 // doubles each time, up to 32 days.
