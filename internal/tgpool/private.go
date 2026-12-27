@@ -400,7 +400,7 @@ type inbox struct {
 	hashes map[int64]int64
 	// bots are the bots this one has written to. What they write is never a person's message, and it
 	// goes to the call that waits for it, if one does.
-	bots map[int64]chan string
+	bots map[int64]chan Private
 
 	// catching lets one catch-up run at a time.
 	catching sync.Mutex
@@ -411,13 +411,14 @@ func newInbox(botID int64, sessionDir string) *inbox {
 		botID:  botID,
 		path:   filepath.Join(sessionDir, fmt.Sprintf("%d.updates.json", botID)),
 		hashes: map[int64]int64{},
-		bots:   map[int64]chan string{},
+		bots:   map[int64]chan Private{},
 	}
 }
 
-// expect makes the next message of another bot go to the returned channel, until stop is called.
-func (in *inbox) expect(botID int64) (replies <-chan string, stop func()) {
-	ch := make(chan string, 1)
+// expect makes the messages of another bot go to the returned channel, until stop is called.
+func (in *inbox) expect(botID int64) (replies <-chan Private, stop func()) {
+	// Room for late answers to earlier questions, so they do not push out the one waited for.
+	ch := make(chan Private, 8)
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	in.bots[botID] = ch
@@ -468,8 +469,8 @@ func (in *inbox) deliver(p Private) {
 	if fromBot {
 		if !repeated && p.Text != "" {
 			select {
-			case reply <- p.Text:
-			default: // Nobody waits, or the answer is there already.
+			case reply <- p:
+			default: // Nobody waits, or the channel is full.
 			}
 		}
 		return

@@ -35,6 +35,8 @@ type Index interface {
 
 // Posts opens public posts with the signed-in account.
 type Posts interface {
+	// HasAccount reports whether an account is signed in and can open posts.
+	HasAccount() bool
 	PostsByLink(ctx context.Context, refs []tguser.PostRef) ([]tguser.SearchHit, error)
 	DownloadMessage(ctx context.Context, ref tguser.SourceRef, messageID int, maxBytes int64) (string, []byte, error)
 }
@@ -67,7 +69,8 @@ type cached struct {
 func (s *Source) Lookup(ctx context.Context, m subtitles.Meta, language string, machine bool, seconds int) *subtitles.SubFile {
 	want := Key{TMDB: m.TMDB, Season: m.Season, Episode: m.Episode, Language: language, Machine: machine, Size: m.Size}
 	prefix := want.Prefix()
-	if prefix == "" {
+	// Without an account no post can be opened, so the index is not told what is being watched.
+	if prefix == "" || !s.Posts.HasAccount() {
 		return nil
 	}
 	refs := candidates(s.entries(ctx, want), want)
@@ -130,15 +133,15 @@ func (s *Source) now() time.Time {
 // entries are the links to choose from. One question covers what people and machines made, because
 // the index takes only so many a minute.
 func (s *Source) entries(ctx context.Context, want Key) []hashindex.Entry {
-	found := s.query(ctx, want.Prefix()+"_")
+	found := s.query(ctx, want.Prefix()+"_*")
 	if len(found) < pageSize {
 		return found
 	}
 	// A full page may have left out the post made for this very file, or behind many translations,
 	// what a person made.
-	kind := want.Prefix() + "_s"
+	kind := want.Prefix() + "_s*"
 	if want.Machine {
-		kind = want.Prefix() + "_mt_s"
+		kind = want.Prefix() + "_mt_s*"
 	}
 	return slices.Concat(s.query(ctx, want.Tag()), s.query(ctx, kind), found)
 }

@@ -97,7 +97,8 @@ func TestAResultIsPostedOnceAndQueuedForTheIndex(t *testing.T) {
 	}
 }
 
-// fakeIndex answers as the index does: every tag that starts with the pattern, one page of them.
+// fakeIndex answers one page. A pattern that ends in * matches every tag that starts with it, and
+// any other only its own tag, as hashindex.Client.Query documents.
 type fakeIndex struct {
 	entries []hashindex.Entry
 	err     error
@@ -107,8 +108,9 @@ type fakeIndex struct {
 func (f *fakeIndex) Query(_ context.Context, pattern string) ([]hashindex.Entry, error) {
 	f.asked++
 	var out []hashindex.Entry
+	prefix, wild := strings.CutSuffix(pattern, "*")
 	for _, e := range f.entries {
-		if strings.HasPrefix(e.Tag, pattern) && len(out) < pageSize {
+		if (e.Tag == pattern || wild && strings.HasPrefix(e.Tag, prefix)) && len(out) < pageSize {
 			out = append(out, e)
 		}
 	}
@@ -116,10 +118,13 @@ func (f *fakeIndex) Query(_ context.Context, pattern string) ([]hashindex.Entry,
 }
 
 type fakePosts struct {
-	captions map[int]string
-	files    map[int]string
-	opened   []int
+	captions  map[int]string
+	files     map[int]string
+	opened    []int
+	signedOut bool
 }
+
+func (f *fakePosts) HasAccount() bool { return !f.signedOut }
 
 func (f *fakePosts) PostsByLink(_ context.Context, refs []tguser.PostRef) ([]tguser.SearchHit, error) {
 	var hits []tguser.SearchHit
@@ -177,6 +182,22 @@ func TestLookupFindsTheSameFileBeyondTheFirstPage(t *testing.T) {
 
 	if got := source.Lookup(context.Background(), subtitles.Meta{TMDB: 603, Size: 9}, "de", false, 90*60); got == nil {
 		t.Fatalf("not found after opening %v", posts.opened)
+	}
+}
+
+func TestLookupAsksNothingUntilAnAccountIsSignedIn(t *testing.T) {
+	index := &fakeIndex{}
+	posts := &fakePosts{signedOut: true}
+	source := &Source{Index: index, Posts: posts, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	m := subtitles.Meta{TMDB: 603}
+	source.Lookup(context.Background(), m, "de", false, 0)
+	if index.asked != 0 {
+		t.Fatalf("asked %d times without an account", index.asked)
+	}
+	posts.signedOut = false
+	source.Lookup(context.Background(), m, "de", false, 0)
+	if index.asked != 1 {
+		t.Errorf("asked %d times after signing in", index.asked)
 	}
 }
 

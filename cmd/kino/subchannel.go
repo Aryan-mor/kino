@@ -54,7 +54,8 @@ func subtitlePoster(cat *catalog.Catalog, pool *tgpool.Pool, log *slog.Logger) *
 }
 
 // sharedIndex looks up the subtitles of other installations. It is nil when the hashtag index is off
-// or nobody is signed in, because only an account can open the posts.
+// or accounts cannot be used. Each lookup checks that one is signed in, because only an account can
+// open the posts.
 func sharedIndex(cfg config.Config, pool *tgpool.Pool, users *tguser.Manager, log *slog.Logger) subtitles.SharedSource {
 	if cfg.HashtagIndexBot == "" || users == nil {
 		return nil

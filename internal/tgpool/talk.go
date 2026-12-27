@@ -62,18 +62,32 @@ func (p *Pool) TalkToBot(ctx context.Context, username, text string, wait time.D
 	// Telegram does not let a bot read a chat's history, so the answer is taken from the updates.
 	replies, stop := b.inbox.expect(peer.UserID)
 	defer stop()
-	if _, err := api.MessagesSendMessage(ctx, &tg.MessagesSendMessageRequest{
+	sent, err := api.MessagesSendMessage(ctx, &tg.MessagesSendMessageRequest{
 		Peer: in, Message: text, RandomID: int64(binary.LittleEndian.Uint64(raw[:])),
-	}); err != nil {
+	})
+	if err != nil {
 		return "", err
 	}
-	select {
-	case answer := <-replies:
-		return answer, nil
-	case <-time.After(wait):
-		return "", errors.New("the bot did not answer")
-	case <-ctx.Done():
-		return "", ctx.Err()
+	return answerAfter(ctx, replies, sentPrivateID(sent), wait)
+}
+
+// answerAfter returns the first reply newer than the message that was sent. An older one answers a
+// question that was given up on.
+// shortcut: a late answer that arrives after the next question was sent still passes, because the
+// index bot does not reply to the question; match on the reply-to id once it does.
+func answerAfter(ctx context.Context, replies <-chan Private, sent int, wait time.Duration) (string, error) {
+	timeout := time.After(wait)
+	for {
+		select {
+		case reply := <-replies:
+			if reply.MessageID > sent {
+				return reply.Text, nil
+			}
+		case <-timeout:
+			return "", errors.New("the bot did not answer")
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 	}
 }
 
