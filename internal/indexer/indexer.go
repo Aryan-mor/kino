@@ -679,6 +679,12 @@ func (x *Indexer) refreshSidecars(ctx context.Context, f media.File) {
 	if x.personal || strings.HasPrefix(f.RelPath, "Music/") || strings.HasPrefix(f.RelPath, "Home/") {
 		return
 	}
+	if picked, err := x.isPicked(ctx, f); err != nil {
+		x.log.Warn("cannot read a picked file", "message", f.MessageID, "err", err)
+		return
+	} else if picked {
+		return
+	}
 	p := naming.Parse(f.FileName, f.Caption)
 	if p.Episode {
 		return
@@ -708,6 +714,13 @@ func (x *Indexer) refreshSidecars(ctx context.Context, f media.File) {
 		return
 	}
 	x.log.Info("removed unidentified", "message", f.MessageID, "title", p.Title)
+}
+
+// isPicked reports a file a person picked for a film. Its name need not say which film, so it is
+// not judged by its name again.
+func (x *Indexer) isPicked(ctx context.Context, f media.File) (bool, error) {
+	tmdb, _, err := x.cat.PickedDoc(ctx, f.DocID)
+	return tmdb > 0, err
 }
 
 func (x *Indexer) identify(ctx context.Context, p naming.Parsed) (int, bool, error) {
@@ -756,10 +769,9 @@ func (x *Indexer) Identify(ctx context.Context) ([]media.File, error) {
 		if strings.HasPrefix(f.RelPath, "Music/") || strings.HasPrefix(f.RelPath, "Home/") || p.Matchable() || p.Episode || x.lib.HasTMDBSidecar(f.RelPath) {
 			continue
 		}
-		// A person said which film a picked file is, though its name does not.
-		if picked, _, err := x.cat.PickedDoc(ctx, f.DocID); err != nil {
+		if picked, err := x.isPicked(ctx, f); err != nil {
 			return changed, err
-		} else if picked > 0 {
+		} else if picked {
 			continue
 		}
 		if x.ident != nil {

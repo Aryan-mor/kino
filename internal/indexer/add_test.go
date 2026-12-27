@@ -282,6 +282,11 @@ func TestAPickedFileWithAnUnclearNameStays(t *testing.T) {
 	if _, err := r.idx.Identify(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// An edited caption is read again, and must not drop it either.
+	r.src.video(1, "clip.mkv", "better sound")
+	if _, err := r.idx.Sync(ctx, FullWindow); err != nil {
+		t.Fatal(err)
+	}
 	if !r.exists(got.RelPath) {
 		t.Fatal("the picked file was removed")
 	}
