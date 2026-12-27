@@ -106,6 +106,15 @@ func releasedOf(rec schedRec, q Query) int64 {
 	return released
 }
 
+// makeDue drops the wait of a title. Unlike forgetSearch it keeps what was copied, so a file that
+// somebody removed does not come back.
+func (s *Service) makeDue(ctx context.Context, q Query) {
+	if rec := s.readSched(ctx, q); rec.Last != 0 {
+		rec.Last = 0
+		s.writeSched(ctx, q, rec)
+	}
+}
+
 // forgetSearch makes a title due now. The next search counts as its first. A file that was copied
 // before may be gone from the channel, so the channel is asked again. An episode that is still on its
 // way there is not copied twice.

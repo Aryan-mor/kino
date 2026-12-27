@@ -325,6 +325,26 @@ func (s *Service) Open(ctx context.Context) ([]Request, error) {
 	return open, nil
 }
 
+// Followed lists the requests that wait for files, newest first: those that lack something, and
+// series with episodes to come. A filled one is not listed even when later seasons are on, because
+// the daily check opens it again when such a season airs.
+func (s *Service) Followed(ctx context.Context) ([]Request, error) {
+	all, err := s.Requests(ctx)
+	if err != nil {
+		return nil, err
+	}
+	follows, err := s.store.follows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(r Request) bool {
+		if r.Approval != "" {
+			return true
+		}
+		return r.Status == Available && (r.Type != TV || !follows[r.ID].coming(r.Seasons, s.today()))
+	}), nil
+}
+
 // searched reports that the search has something to do for a request.
 func (r Request) searched() bool {
 	return r.ID != 0 && r.Status != Available && r.Approval == "" && !r.unaired

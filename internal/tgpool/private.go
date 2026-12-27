@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -85,6 +86,17 @@ func (p *Pool) OnPrivate(ctx context.Context, fn func(Private)) {
 			go b.catchUp(ctx, 0)
 		}
 	}
+}
+
+// OnNotice sets who hears the announcements one library bot gets from another bot, the messages
+// that start with prefix. Call it before OnPrivate. fn must not block.
+func (p *Pool) OnNotice(botID, from int64, prefix string, fn func(string)) error {
+	b, err := p.findBot(botID)
+	if err != nil {
+		return err
+	}
+	b.inbox.announce(from, prefix, fn)
+	return nil
 }
 
 // SendPrivate writes to a person as a bot and returns the id of the message, or 0 when Telegram
@@ -401,6 +413,8 @@ type inbox struct {
 	// bots are the bots this one has written to. What they write is never a person's message, and it
 	// goes to the call that waits for it, if one does.
 	bots map[int64]chan Private
+	// notices hear what another bot writes on its own, by the id of that bot.
+	notices map[int64]noticeFrom
 
 	// catching lets one catch-up run at a time.
 	catching sync.Mutex
@@ -412,6 +426,24 @@ func newInbox(botID int64, sessionDir string) *inbox {
 		path:   filepath.Join(sessionDir, fmt.Sprintf("%d.updates.json", botID)),
 		hashes: map[int64]int64{},
 		bots:   map[int64]chan Private{},
+
+		notices: map[int64]noticeFrom{},
+	}
+}
+
+type noticeFrom struct {
+	prefix string
+	fn     func(string)
+}
+
+// announce makes the messages of another bot that start with prefix go to fn. They are never taken
+// for the answer to a question, nor for what a person wrote.
+func (in *inbox) announce(botID int64, prefix string, fn func(string)) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.notices[botID] = noticeFrom{prefix, fn}
+	if _, known := in.bots[botID]; !known {
+		in.bots[botID] = nil
 	}
 }
 
@@ -459,6 +491,14 @@ func (in *inbox) deliver(p Private) {
 	in.mu.Lock()
 	fn := in.fn
 	reply, fromBot := in.bots[p.UserID]
+	if n, ok := in.notices[p.UserID]; ok && strings.HasPrefix(p.Text, n.prefix) {
+		repeated := in.known(p.MessageID)
+		in.mu.Unlock()
+		if !repeated {
+			n.fn(p.Text)
+		}
+		return
+	}
 	// With nobody listening yet, a person's message is not marked as seen: the catch-up hands it over.
 	if fn == nil && !fromBot {
 		in.mu.Unlock()

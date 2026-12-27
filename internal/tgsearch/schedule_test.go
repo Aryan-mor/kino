@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Aryan-mor/kino/internal/catalog"
 )
 
 func TestNextTryGrowsAndResetsForADigitalRelease(t *testing.T) {
@@ -85,5 +87,31 @@ func TestOldSearchTimeIsKeptOnce(t *testing.T) {
 	raw, err := cat.StateValue(ctx, schedKey(q))
 	if err != nil || raw == "" {
 		t.Fatal(raw, err)
+	}
+}
+
+func TestAnAnnouncedTitleIsDueAndKeepsItsCopies(t *testing.T) {
+	ctx := context.Background()
+	s := &Service{}
+	s.noteSearched(ctx, show(), Missing)
+	s.markSeen(ctx, "#tm_tv_1396_1_1", catalog.SeenDone)
+	if !s.coolingDown(ctx, show()) {
+		t.Fatal("a title that found nothing waits")
+	}
+	s.makeDue(ctx, show())
+	if st, _ := s.seenState(ctx, "#tm_tv_1396_1_1"); s.coolingDown(ctx, show()) || st != catalog.SeenDone {
+		t.Fatalf("cooling %v, copy %q", s.coolingDown(ctx, show()), st)
+	}
+}
+
+func TestAnnouncementsThatPiledUpAreTakenTogether(t *testing.T) {
+	announced := make(chan Query, 2)
+	announced <- show()
+	announced <- show()
+	s := &Service{Announced: announced}
+	seen := map[string]bool{show().Text(): true}
+	s.takeAnnounced(context.Background(), show(), seen)
+	if len(announced) != 0 || len(seen) != 0 {
+		t.Fatalf("%d left, seen %v", len(announced), seen)
 	}
 }

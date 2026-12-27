@@ -157,6 +157,9 @@ type Service struct {
 	// Hurry brings a request that was just made. It is searched now, even when the title was
 	// searched a short while ago. Nil leaves requests to the poll.
 	Hurry <-chan Query
+	// Announced brings a title new files were just announced for. It is searched now, and what was
+	// copied before stays known. Nil leaves it to the schedule.
+	Announced <-chan Query
 	// Report tells how the search for a request goes. It may be nil.
 	Report         func(ctx context.Context, q Query, o Outcome)
 	LibraryChannel int64
@@ -258,6 +261,9 @@ func (s *Service) Run(ctx context.Context) {
 			s.forgetSearch(ctx, q)
 			delete(seen, q.Text())
 			s.rushRequests(ctx, seen)
+		case q := <-s.Announced:
+			s.takeAnnounced(ctx, q, seen)
+			s.rushRequests(ctx, seen)
 		case <-hold.Changed():
 			if !timer.Stop() {
 				select {
@@ -281,6 +287,20 @@ func (s *Service) logWait(q Query) {
 		s.Log.Warn("a request waits, the search is off or paused", "tmdb", q.TMDB)
 	case s.now().Before(s.backoffTil):
 		s.Log.Warn("a request waits, Telegram asked to slow down", "tmdb", q.TMDB, "until", s.backoffTil.UTC().Format(time.RFC3339))
+	}
+}
+
+// takeAnnounced makes the announced titles due. Those that piled up while a search ran are taken
+// together, so a title is looked for once and not once for each.
+func (s *Service) takeAnnounced(ctx context.Context, q Query, seen map[string]bool) {
+	for {
+		s.makeDue(ctx, q)
+		delete(seen, q.Text())
+		select {
+		case q = <-s.Announced:
+		default:
+			return
+		}
 	}
 }
 

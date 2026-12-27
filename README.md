@@ -844,6 +844,10 @@ the posts the index returns. Set the variable to `off` to stop it.
   is where a new direct channel is found. When the index has nothing, the account searches the
   chats it already has, once. Hits go through the same verification. Posts in this library's own
   mirrors are skipped.
+- for every request in Kino's own queue that may still get files, series with episodes to come included, one library bot
+  subscribes to its hashtag (at most 500, a few a minute) and unsubscribes once it is filled. With
+  later seasons on, it subscribes again when such a season airs. When the index announces a file, the title is searched at once; the file is verified like
+  any other, and the schedule still searches if an announcement is missed.
 
 Once a day each mirror also gets a small signed list of its files. A Kino that adds the mirror as a direct file
 channel reads it, so it does not page through the whole history and asks only for what it has not copied yet.

@@ -48,3 +48,23 @@ func TestALateAnswerToAnEarlierQuestionIsSkipped(t *testing.T) {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }
+
+// A notice that arrives while a question is open is neither its answer nor a person writing.
+func TestANoticeIsNotTakenForAnAnswer(t *testing.T) {
+	in := newInbox(1, t.TempDir())
+	var notices, people []string
+	in.announce(7, "new links:", func(text string) { notices = append(notices, text) })
+	in.listen(func(p Private) { people = append(people, p.Text) })
+	in.handle(&tg.UpdateShortMessage{UserID: 7, ID: 1, Message: "new links:\na"})
+	replies, stop := in.expect(7)
+	in.handle(&tg.UpdateShortMessage{UserID: 7, ID: 2, Message: "new links:\nb"})
+	in.handle(&tg.UpdateShortMessage{UserID: 7, ID: 3, Message: "none"})
+	if got := (<-replies).Text; got != "none" {
+		t.Errorf("answer %q", got)
+	}
+	stop()
+	in.handle(&tg.UpdateShortMessage{UserID: 7, ID: 3, Message: "new links:\nrepeated"})
+	if len(notices) != 2 || len(people) != 0 {
+		t.Errorf("notices %q, people %q", notices, people)
+	}
+}

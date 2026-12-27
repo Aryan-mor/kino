@@ -381,6 +381,7 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 			search.Scan = seerrScan(seerrTarget.String(), key, log)
 		}
 	}
+	watchTags(ctx, cfg, cat, pool, asked, search, log)
 	go search.Run(ctx)
 	// A failed group setup must not stop playback. The library then runs as a plain channel, and
 	// the panel shows what went wrong.
