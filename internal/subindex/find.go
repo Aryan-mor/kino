@@ -54,9 +54,11 @@ type Source struct {
 	// OpenFor limits how long the posts are read. Zero means 90 seconds.
 	OpenFor time.Duration
 
-	mu          sync.Mutex
-	pausedUntil time.Time
-	cache       map[string]cached
+	mu sync.Mutex
+	// A failed question stops only the next questions. Posts that fail stop the whole lookup.
+	indexPausedUntil time.Time
+	postsPausedUntil time.Time
+	cache            map[string]cached
 }
 
 type cached struct {
@@ -70,11 +72,11 @@ func (s *Source) Lookup(ctx context.Context, m subtitles.Meta, language string, 
 	want := Key{TMDB: m.TMDB, Season: m.Season, Episode: m.Episode, Language: language, Machine: machine, Size: m.Size}
 	prefix := want.Prefix()
 	// Without an account no post can be opened, so the index is not told what is being watched.
-	if prefix == "" || !s.Posts.HasAccount() {
+	if prefix == "" || !s.Posts.HasAccount() || s.resting() {
 		return nil
 	}
 	refs := candidates(s.entries(ctx, want), want)
-	if len(refs) == 0 || s.resting() {
+	if len(refs) == 0 {
 		return nil
 	}
 	if s.Pin != nil {
@@ -109,18 +111,18 @@ func (s *Source) Lookup(ctx context.Context, m subtitles.Meta, language string, 
 func (s *Source) resting() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.now().Before(s.pausedUntil)
+	return s.now().Before(s.postsPausedUntil)
 }
 
-// rest leaves the index alone for a while, unless it was the caller that gave up.
+// rest leaves shared subtitles alone for a while, unless it was the caller that gave up.
 func (s *Source) rest(ctx context.Context, why string, err error) {
 	if ctx.Err() != nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pausedUntil = s.now().Add(pause)
-	s.Log.Warn(why+", leaving the index alone for a while", "err", err)
+	s.postsPausedUntil = s.now().Add(pause)
+	s.Log.Warn(why+", leaving shared subtitles alone for a while", "err", err)
 }
 
 func (s *Source) now() time.Time {
@@ -154,13 +156,13 @@ func (s *Source) query(ctx context.Context, prefix string) []hashindex.Entry {
 	if c, ok := s.cache[prefix]; ok && now.Sub(c.at) < keepFor {
 		return c.entries
 	}
-	if now.Before(s.pausedUntil) {
+	if now.Before(s.indexPausedUntil) {
 		return nil
 	}
 	entries, err := s.Index.Query(ctx, prefix)
 	if err != nil {
 		if ctx.Err() == nil {
-			s.pausedUntil = now.Add(pause)
+			s.indexPausedUntil = now.Add(pause)
 			s.Log.Warn("shared subtitle lookup failed, leaving the index alone for a while", "err", err)
 		}
 		return nil
