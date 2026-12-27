@@ -86,6 +86,8 @@ type builtin struct {
 	// queue holds what people ask for, and asked hands it to the Telegram search.
 	queue *seerrapi.Service
 	asked *requestQueue
+	// picks lets a person pick another file of a film.
+	picks *picker
 	// titles is nil without a TMDB key.
 	titles *tmdb.Client
 	// indexer is set once the service has started, which is after the panel is served.
@@ -161,6 +163,7 @@ func (b *builtin) start(ctx context.Context, cfg config.Config, cat, homeCat *ca
 		return err
 	}
 	b.asked = newRequestQueue(b.queue, titles, log)
+	b.picks = &picker{titles: titles, cat: cat, log: log}
 	b.queue.OnRequest(b.asked.search)
 	return nil
 }
@@ -189,6 +192,7 @@ func (b *builtin) panel(cfg config.Config, cache *blockstore.Store) setup.Mounte
 			Cache: func() (int64, int64) { return cacheUse(cache) },
 		},
 		&jfapi.Panel{Server: b.api, Login: b.login},
+		b.picks,
 		&indexer.Panel{Indexer: b.indexer.Load},
 		b.rulesPanel(cfg),
 		&localplay.Panel{Service: b.played},

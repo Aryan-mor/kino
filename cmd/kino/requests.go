@@ -85,13 +85,7 @@ func (q *requestQueue) Queries(ctx context.Context) ([]tgsearch.Query, error) {
 		query := queryOf(r)
 		t := q.details(ctx, query)
 		known[query.Text()] = t
-		if t.Name != "" {
-			query.Title, query.Year = t.Name, tmdb.Year(t.Date)
-		}
-		if !strings.EqualFold(t.Original, query.Title) {
-			query.AltTitle = t.Original
-		}
-		query.IMDb, query.Runtime = t.IMDb, t.Minutes
+		describeQuery(&query, t.Title)
 		if !r.Aired.IsZero() {
 			// A new episode is what is waited for, not the first one of the series.
 			query.Release = r.Aired
@@ -102,6 +96,17 @@ func (q *requestQueue) Queries(ctx context.Context) ([]tgsearch.Query, error) {
 	}
 	q.known = known // forgets the titles nobody waits for any more
 	return out, nil
+}
+
+// describeQuery adds what TMDB knows about the title, which files are compared with.
+func describeQuery(query *tgsearch.Query, t tmdb.Title) {
+	if t.Name != "" {
+		query.Title, query.Year = t.Name, tmdb.Year(t.Date)
+	}
+	if !strings.EqualFold(t.Original, query.Title) {
+		query.AltTitle = t.Original
+	}
+	query.IMDb, query.Runtime = t.IMDb, t.Minutes
 }
 
 // details reads what the search compares files with. A failed lookup leaves them empty, and the

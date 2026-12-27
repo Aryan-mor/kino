@@ -117,7 +117,7 @@ func (s *Service) directChannels(ctx context.Context) ([]catalog.Source, error) 
 	}
 	var on []catalog.Source
 	for _, src := range all {
-		if !src.Enabled || src.NoForwards || src.ChannelID == 0 || src.ChannelID == s.LibraryChannel {
+		if !s.copiable(src) {
 			continue
 		}
 		if s.getTrust(catalog.TrustChannel, channelKey(src.ChannelID)).Denied {
@@ -134,6 +134,11 @@ func (s *Service) directChannels(ctx context.Context) ([]catalog.Source, error) 
 		return on[i].ID < on[j].ID
 	})
 	return on, nil
+}
+
+// copiable reports a direct channel that files can be copied from.
+func (s *Service) copiable(src catalog.Source) bool {
+	return src.Enabled && !src.NoForwards && src.ChannelID != 0 && src.ChannelID != s.LibraryChannel
 }
 
 // takeFile copies the first film hit, or every missing episode up to the copy cap, that matches the
