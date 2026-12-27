@@ -208,6 +208,7 @@ func (s *Service) takeFile(ctx context.Context, q Query, hits []tguser.SearchHit
 			}
 			continue
 		}
+		s.noteCopy(ctx, q, tag, hit.DocID)
 		err := s.TG.Copy(ctx, tguser.SourceRef{ChannelID: hit.ChannelID, AccessHash: hit.AccessHash}, s.withSubtitle(ctx, hit))
 		if err != nil {
 			if s.flooded(err) {
@@ -218,7 +219,6 @@ func (s *Service) takeFile(ctx context.Context, q Query, hits []tguser.SearchHit
 			continue
 		}
 		s.markSeen(ctx, tag, catalog.SeenDone)
-		s.noteCopy(ctx, q, tag, hit.DocID)
 		*copied++
 		s.scanLibrary()
 		if s.Log != nil {

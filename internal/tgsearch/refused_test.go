@@ -103,4 +103,30 @@ func TestACopyOfSeveralFilesWaitsForTheLastOne(t *testing.T) {
 	if st, _ := s.seenState(ctx, q.Text()); st != "" {
 		t.Fatalf("still %q after every file was refused", st)
 	}
+	s.dropCopy(ctx, 100, map[string]bool{})
+	if _, n := s.seenState(ctx, refusedKey(q.Text())); n != 1 {
+		t.Fatalf("one copy counted %d times", n)
+	}
+}
+
+type duringCopyTG struct {
+	recTG
+	during func()
+}
+
+func (d *duringCopyTG) Copy(ctx context.Context, ref tguser.SourceRef, ids []int) error {
+	d.during()
+	return d.recTG.Copy(ctx, ref, ids)
+}
+
+func TestARefusalThatArrivesDuringTheCopyIsKept(t *testing.T) {
+	ctx := context.Background()
+	cat := openCat(t)
+	tg := &duringCopyTG{recTG: recTG{hits: []tguser.SearchHit{{ChannelID: 4, MessageID: 15, DocID: 100, Caption: "#tm_m_603", Video: true, Size: 30}}}}
+	s := &Service{TG: tg, Store: cat, Want: listWant{{TMDB: 603, Movie: true}}, Refusals: make(chan int64, 1)}
+	tg.during = func() { s.FileRefused(ctx, 100) }
+	s.pass(ctx)
+	if len(s.Refusals) != 1 {
+		t.Fatal("the refusal was dropped")
+	}
 }

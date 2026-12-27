@@ -85,6 +85,10 @@ func (s *Service) dropCopy(ctx context.Context, docID int64, seen map[string]boo
 	if !ok || slices.ContainsFunc(rec.Docs, func(id int64) bool { return !s.refused(ctx, id) }) {
 		return
 	}
+	// A copy of several files is counted once, however many of them reported.
+	for _, id := range rec.Docs {
+		s.warn("forget copied file", s.Store.SetStateValue(ctx, copyKey(id), ""))
+	}
 	q := Query{TMDB: rec.TMDB, Movie: rec.Movie}
 	s.forgetTag(ctx, rec.Tag, s.now())
 	s.markSeen(ctx, refusedKey(rec.Tag), catalog.SeenTried)

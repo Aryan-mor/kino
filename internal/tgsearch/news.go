@@ -122,6 +122,11 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 				}
 				keep = append(keep, p)
 			}
+			docs := make([]int64, len(keep))
+			for i, p := range keep {
+				docs[i] = p.DocID
+			}
+			s.noteCopy(ctx, q, tag, docs...)
 			if err := s.News.FinishStart(ctx, src, start, keep); err != nil {
 				if errors.Is(err, newsfeed.ErrYield) {
 					return false, true
@@ -133,11 +138,6 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 				continue
 			}
 			s.markSeen(ctx, tag, catalog.SeenDone)
-			docs := make([]int64, len(keep))
-			for i, p := range keep {
-				docs[i] = p.DocID
-			}
-			s.noteCopy(ctx, q, tag, docs...)
 			*copied++
 			s.scanLibrary()
 			if s.Log != nil {
