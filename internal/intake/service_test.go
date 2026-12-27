@@ -154,7 +154,7 @@ func newInstall(t *testing.T, w *world, bot int64, key *sign.Key) *Service {
 	svc := &Service{
 		Cat: cat, TG: tg, Key: key, Trust: trust,
 		Bots: []int64{bot}, Window: 100, Now: w.now, Settle: time.Nanosecond,
-		Identify: func(context.Context, string, bool) (int, string, bool, error) {
+		Identify: func(context.Context, string, int, bool) (int, string, bool, error) {
 			return 603, "tt0133093", true, nil
 		},
 		Inspect: func(context.Context, int) (Probe, error) {
@@ -375,7 +375,7 @@ func TestUnidentifiedIsRejectedWithAReasonInTheCaption(t *testing.T) {
 	w := newWorld()
 	w.put(film(10, 1000, "clip.mkv", "from my phone"))
 	svc := newInstall(t, w, 11, newKey(t))
-	svc.Identify = func(context.Context, string, bool) (int, string, bool, error) { return 0, "", false, nil }
+	svc.Identify = func(context.Context, string, int, bool) (int, string, bool, error) { return 0, "", false, nil }
 	passes(t, 4, svc)
 	raw := caption(w, 10)
 	h, body := sign.SplitHeader(raw)
@@ -404,7 +404,7 @@ func TestTMDBReplyReopensARejectedFile(t *testing.T) {
 	w := newWorld()
 	w.put(film(10, 1000, "Muhtemel.Ask_020_720p.mkv", "from my phone"))
 	svc := newInstall(t, w, 11, newKey(t))
-	svc.Identify = func(context.Context, string, bool) (int, string, bool, error) {
+	svc.Identify = func(context.Context, string, int, bool) (int, string, bool, error) {
 		return 0, "", false, nil
 	}
 	passes(t, 2, svc)
@@ -446,7 +446,7 @@ func TestRejectedGluedEpisodeIsTriedAgain(t *testing.T) {
 	raw := sign.WithHeader(sign.StatusRejected, "unidentified", "", note)
 	w.put(film(10, 1000, "Evlilik.Guzeldir.E009.HardSub.540p.mkv", raw))
 	svc := newInstall(t, w, 11, newKey(t))
-	svc.Identify = func(_ context.Context, title string, episode bool) (int, string, bool, error) {
+	svc.Identify = func(_ context.Context, title string, _ int, episode bool) (int, string, bool, error) {
 		if episode && title == "Evlilik Guzeldir" {
 			return 329662, "tt34976627", true, nil
 		}
@@ -470,7 +470,7 @@ func TestSeriesLinkWithoutEpisodeDoesNotReopen(t *testing.T) {
 	w := newWorld()
 	w.put(film(10, 1000, "clip.mkv", "from my phone"))
 	svc := newInstall(t, w, 11, newKey(t))
-	svc.Identify = func(context.Context, string, bool) (int, string, bool, error) {
+	svc.Identify = func(context.Context, string, int, bool) (int, string, bool, error) {
 		return 0, "", false, nil
 	}
 	passes(t, 2, svc)
@@ -563,7 +563,7 @@ func TestIdentifierErrorNeverRejects(t *testing.T) {
 	w := newWorld()
 	w.put(film(10, 1000, "clip.mkv", ""))
 	svc := newInstall(t, w, 11, newKey(t))
-	svc.Identify = func(context.Context, string, bool) (int, string, bool, error) {
+	svc.Identify = func(context.Context, string, int, bool) (int, string, bool, error) {
 		return 0, "", false, errMissing
 	}
 	passes(t, maxTries+3, svc)
@@ -985,5 +985,36 @@ func TestHeldStagingPostIsNotTaken(t *testing.T) {
 	}
 	if strings.Contains(caption(w, 10), "Review") {
 		t.Fatalf("held post was claimed:\n%s", caption(w, 10))
+	}
+}
+
+func TestOldUnidentifiedFileWithAHashtagIsTriedAgain(t *testing.T) {
+	w := newWorld()
+	w.put(film(10, 1000, "clip.mkv", sign.WithHeader(sign.StatusRejected, "unidentified", "", "#tm_m_603")))
+	svc := newInstall(t, w, 11, newKey(t))
+	if err := svc.Cat.SetInbox(context.Background(), 10, "rejected", 0, 1000); err != nil {
+		t.Fatal(err)
+	}
+	passes(t, 2, svc)
+	all := posts(w)
+	if len(all) != 1 {
+		t.Fatalf("signed posts = %d, raw = %q", len(all), caption(w, 10))
+	}
+	if meta, ok := sign.ParseCaption(all[0].File.Caption); !ok || meta.TMDB != 603 {
+		t.Fatalf("meta = %+v ok=%v", meta, ok)
+	}
+}
+
+func TestRejectionIsReportedAndRefused(t *testing.T) {
+	w := newWorld()
+	w.put(film(10, 1000, "clip.mkv", "from my phone"))
+	svc := newInstall(t, w, 11, newKey(t))
+	svc.Identify = func(context.Context, string, int, bool) (int, string, bool, error) { return 0, "", false, nil }
+	var told []int64
+	svc.Refused = func(_ context.Context, docID int64) { told = append(told, docID) }
+	passes(t, 2, svc)
+	no, err := svc.Cat.DocRefused(context.Background(), 1000)
+	if err != nil || !no || len(told) != 1 || told[0] != 1000 {
+		t.Fatalf("refused = %v %v, told %v", no, err, told)
 	}
 }

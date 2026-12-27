@@ -178,9 +178,14 @@ func (c *Client) Movie(ctx context.Context, title string) (int, bool, error) {
 	return c.Find(ctx, title, 0, false)
 }
 
-// Meta returns the TMDB id and the IMDb id of the one entry with this title.
-func (c *Client) Meta(ctx context.Context, title string, series bool) (id int, imdb string, ok bool, err error) {
+// Meta returns the TMDB id and the IMDb id of the one entry with this title. year picks between
+// films that share the title. It is not used for a series, whose file names carry a season's year.
+func (c *Client) Meta(ctx context.Context, title string, year int, series bool) (id int, imdb string, ok bool, err error) {
+	// The title alone comes first, so a wrong year in a name does not lose a unique title.
 	id, ok, err = c.Find(ctx, title, 0, series)
+	if err == nil && !ok && year != 0 && !series {
+		id, ok, err = c.Find(ctx, title, year, series)
+	}
 	if err != nil || !ok {
 		return 0, "", false, err
 	}
