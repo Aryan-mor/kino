@@ -58,6 +58,10 @@ const show = (answers: Parameters<typeof fakeService>[0], info: object = INFO) =
 };
 
 beforeEach(fakeResizeObserver);
+// jsdom has no layout, so it cannot scroll.
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
 
 afterEach(() => {
   cleanup();
