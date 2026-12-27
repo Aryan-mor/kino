@@ -201,6 +201,30 @@ func TestLookupAsksNothingUntilAnAccountIsSignedIn(t *testing.T) {
 	}
 }
 
+// onceIndex answers one question and fails after that.
+type onceIndex struct{ fakeIndex }
+
+func (f *onceIndex) Query(ctx context.Context, pattern string) ([]hashindex.Entry, error) {
+	if f.asked > 0 {
+		f.err = errors.New("no answer")
+	}
+	return f.fakeIndex.Query(ctx, pattern)
+}
+
+func TestLookupKeepsWhatItGotWhenAFurtherQuestionFails(t *testing.T) {
+	index := &onceIndex{}
+	for i := range pageSize {
+		index.entries = append(index.entries, hashindex.Entry{Channel: "subs", Message: i + 1, Tag: "#sub_tm_m_603_de_s9"})
+	}
+	posts := &fakePosts{captions: map[int]string{1: "#sub_tm_m_603_de_s9"}, files: map[int]string{1: german()}}
+	source := &Source{Index: index, Posts: posts, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+
+	got := source.Lookup(context.Background(), subtitles.Meta{TMDB: 603, Size: 9}, "de", false, 90*60)
+	if got == nil || index.asked != 2 {
+		t.Fatalf("got %+v after %d queries", got, index.asked)
+	}
+}
+
 // stuckPosts never answers, like an account Telegram told to wait.
 type stuckPosts struct {
 	fakePosts
@@ -220,8 +244,9 @@ func TestLookupDoesNotWaitForEverOnAPost(t *testing.T) {
 	m := subtitles.Meta{TMDB: 603, Size: 9}
 	source.Lookup(context.Background(), m, "de", false, 0)
 	source.Lookup(context.Background(), m, "de", false, 0)
-	if posts.asked != 1 {
-		t.Errorf("opened %d times", posts.asked)
+	source.Lookup(context.Background(), m, "fa", false, 0)
+	if posts.asked != 1 || index.asked != 1 {
+		t.Errorf("opened %d times, asked %d times", posts.asked, index.asked)
 	}
 }
 
