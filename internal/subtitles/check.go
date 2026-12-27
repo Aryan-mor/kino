@@ -3,6 +3,7 @@ package subtitles
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -46,6 +47,28 @@ func checkSubDL(ctx context.Context, raw, me string, client *http.Client) error 
 		return fmt.Errorf("subdl: key %d was rejected", i+1)
 	}
 	return nil
+}
+
+// CheckOpenSubtitles searches with the key, which costs no download. The words are new every time, because
+// the site answers a search it has cached without looking at the key.
+func CheckOpenSubtitles(ctx context.Context, key string) error {
+	c := NewOpenSubtitles(key)
+	if c == nil {
+		return fmt.Errorf("opensubtitles: empty key")
+	}
+	c.http.Timeout = 15 * time.Second
+	return c.check(ctx)
+}
+
+func (c *OpenSubtitles) check(ctx context.Context) error {
+	q := url.Values{"languages": {"en"}, "query": {fmt.Sprintf("kino %d", time.Now().UnixNano())}}
+	var body struct{}
+	err := c.call(ctx, http.MethodGet, c.api+"/subtitles?"+q.Encode(), nil, &body)
+	var unreachable *url.Error
+	if errors.As(err, &unreachable) {
+		return fmt.Errorf("opensubtitles: could not reach the site")
+	}
+	return err
 }
 
 // CheckGemini sends one short prompt. A rejected key stops before a subtitle is translated.

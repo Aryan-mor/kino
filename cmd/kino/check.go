@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/Aryan-mor/kino/internal/config"
@@ -103,7 +104,7 @@ func check(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	case cfg.SubtitleLanguage == "":
 		fmt.Println("  SKIP  SUBTITLE_LANGUAGE is not set")
 	default:
-		fmt.Printf("  OK    language is %s\n", cfg.SubtitleLanguage)
+		fmt.Printf("  OK    languages are %s\n", strings.Join(cfg.SubtitleLanguages, ", "))
 		if _, err := subtitles.FindTools(cfg.FFprobePath); err != nil && cfg.Standalone() {
 			fmt.Printf("  WARN  tracks inside a video are guessed from its name: %v\n", err)
 		} else if err != nil && !cfg.JellyfinManaged {
@@ -111,8 +112,10 @@ func check(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 			fmt.Printf("  FAIL  %v\n", err)
 		}
 		if cfg.SubtitlesOnline {
-			if _, ok := subtitles.NewSubPlus(cfg.SubtitleLanguage); !ok {
-				fmt.Println("  WARN  sub-plus.ir does not offer this language, so online subtitles are off")
+			for _, code := range cfg.SubtitleLanguages {
+				if _, ok := subtitles.NewSubPlus(code); !ok {
+					fmt.Printf("  WARN  sub-plus.ir does not offer %s, so that source is off for it\n", code)
+				}
 			}
 		}
 	}

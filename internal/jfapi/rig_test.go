@@ -172,9 +172,9 @@ func newRig(t *testing.T) *rig {
 	tg := telegram{subtitle: []byte(srtText)}
 	titles := &fakeTMDB{}
 	server, err := New(ctx, Options{
-		Store: store, Files: []Files{cat}, Metadata: titles, ChannelID: testChannel, Language: "en", Log: log,
+		Store: store, Files: []Files{cat}, Metadata: titles, ChannelID: testChannel, Languages: []string{"en"}, Log: log,
 		Streams:   gateway.NewFileServer(gateway.NewEngine(blocks, tg, log), gateway.Options{}, log),
-		Subtitles: &extsubs.Store{Dir: filepath.Join(dir, "subtitles"), Catalog: cat, Channel: tg, ChannelID: testChannel, Language: "en", Log: log},
+		Subtitles: &extsubs.Store{Dir: filepath.Join(dir, "subtitles"), Catalog: cat, Channel: tg, ChannelID: testChannel, Languages: []string{"en"}, Log: log},
 		Thumbnail: func(context.Context, int) ([]byte, error) { return []byte("\xff\xd8\xff thumbnail"), nil },
 		ImageDir:  filepath.Join(dir, "images"), LibraryDir: filepath.Join(dir, "library"),
 	})

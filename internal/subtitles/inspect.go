@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -182,28 +183,38 @@ func isTextCodec(codec string) bool {
 	return false
 }
 
-// SniffLanguage checks mis-tagged tracks against a sample from the start of the file. It saves
-// the first 12 MiB locally and runs ffmpeg on that file, so ffmpeg cannot read further.
-func (t Tools) SniffLanguage(ctx context.Context, url, code string, tracks []Track) (bool, error) {
+// SniffLanguages checks mis-tagged tracks against a sample from the start of the file, and returns
+// which of the languages they hold. It saves the first 12 MiB locally and runs ffmpeg on that file,
+// so ffmpeg cannot read further.
+func (t Tools) SniffLanguages(ctx context.Context, url string, codes []string, tracks []Track) ([]string, error) {
 	candidates := sniffCandidates(tracks)
 	if len(candidates) == 0 || t.FFmpeg == "" {
-		return false, nil
+		return nil, nil
 	}
 	sample, err := saveSample(ctx, url)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer os.Remove(sample)
+	var found []string
 	for _, c := range candidates {
 		cctx, cancel := context.WithTimeout(ctx, toolTimeout)
 		out, err := proc.Command(cctx, t.FFmpeg, "-v", "quiet", "-i", sample,
 			"-map", fmt.Sprintf("0:%d", c.Index), "-f", "srt", "-").Output()
 		cancel()
-		if err == nil && lang.IsLanguage(code, string(out)) {
-			return true, nil
+		if err != nil {
+			continue
+		}
+		for _, code := range codes {
+			if !slices.Contains(found, code) && lang.IsLanguage(code, string(out)) {
+				found = append(found, code)
+			}
+		}
+		if len(found) == len(codes) {
+			break
 		}
 	}
-	return false, nil
+	return found, nil
 }
 
 func saveSample(ctx context.Context, url string) (string, error) {

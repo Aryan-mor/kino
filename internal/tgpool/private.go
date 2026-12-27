@@ -398,6 +398,9 @@ type inbox struct {
 	state  updateState
 	seen   []int
 	hashes map[int64]int64
+	// bots are the bots this one has written to. What they write is never a person's message, and it
+	// goes to the call that waits for it, if one does.
+	bots map[int64]chan string
 
 	// catching lets one catch-up run at a time.
 	catching sync.Mutex
@@ -408,7 +411,27 @@ func newInbox(botID int64, sessionDir string) *inbox {
 		botID:  botID,
 		path:   filepath.Join(sessionDir, fmt.Sprintf("%d.updates.json", botID)),
 		hashes: map[int64]int64{},
+		bots:   map[int64]chan string{},
 	}
+}
+
+// expect makes the next message of another bot go to the returned channel, until stop is called.
+func (in *inbox) expect(botID int64) (replies <-chan string, stop func()) {
+	ch := make(chan string, 1)
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.bots[botID] = ch
+	return ch, func() {
+		in.mu.Lock()
+		defer in.mu.Unlock()
+		in.bots[botID] = nil
+	}
+}
+
+func (in *inbox) talking() bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return len(in.bots) > 0
 }
 
 func (in *inbox) listen(fn func(Private)) {
@@ -434,8 +457,23 @@ func (in *inbox) deliver(p Private) {
 	p.BotID = in.botID
 	in.mu.Lock()
 	fn := in.fn
+	reply, fromBot := in.bots[p.UserID]
+	// With nobody listening yet, a person's message is not marked as seen: the catch-up hands it over.
+	if fn == nil && !fromBot {
+		in.mu.Unlock()
+		return
+	}
 	repeated := p.QueryID == 0 && p.InlineQueryID == 0 && in.known(p.MessageID)
 	in.mu.Unlock()
+	if fromBot {
+		if !repeated && p.Text != "" {
+			select {
+			case reply <- p.Text:
+			default: // Nobody waits, or the answer is there already.
+			}
+		}
+		return
+	}
 	if !repeated {
 		fn(p)
 	}
@@ -517,7 +555,7 @@ func (in *inbox) restore() (updateState, bool) {
 // handle reads one batch of updates. It reports whether earlier updates were missed. With nobody
 // listening the batch is left alone, and the first catch-up reads it.
 func (in *inbox) handle(u tg.UpdatesClass) (gap bool) {
-	if !in.listening() {
+	if !in.listening() && !in.talking() {
 		return false
 	}
 	switch v := u.(type) {

@@ -39,7 +39,7 @@ func TestARuleDecidesWhichFilesGetASubtitle(t *testing.T) {
 	if got, err := w.Catalog.Get(t.Context(), f.MessageID); err != nil || got.SubtitleOutcome != "" || source.calls != 0 {
 		t.Fatalf("a film was handled: %+v, %v", got, err)
 	}
-	if m := w.meta(t.Context(), f); !m.NoTranslation {
+	if m := w.Meta(t.Context(), f); !m.NoTranslation {
 		t.Error("a film is translated without a rule")
 	}
 
@@ -47,7 +47,7 @@ func TestARuleDecidesWhichFilesGetASubtitle(t *testing.T) {
 	if err := book.Reset(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if m := w.meta(t.Context(), f); m.NoTranslation {
+	if m := w.Meta(t.Context(), f); m.NoTranslation {
 		t.Error("the default rules do not translate")
 	}
 	run()

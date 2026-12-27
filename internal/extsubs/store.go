@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,9 @@ const (
 	chaptersFile = "chapters.json"
 	resolvedFile = "resolved.json"
 	indexFile    = "index.json"
+
+	// machineTitle names a machine translation in a player.
+	machineTitle = "Machine translation"
 )
 
 // Attachments lists the subtitle files of the channel.
@@ -55,7 +59,17 @@ type Track struct {
 	Title    string `json:"title,omitempty"`
 	Format   string `json:"format"` // see Format
 	File     string `json:"file"`   // name inside its folder
-	dir      string
+	// Forced is a track with only the lines that are in a foreign language in the film itself.
+	Forced bool `json:"forced,omitempty"`
+	dir    string
+	text   string // set for a file that is not in the store
+}
+
+// Sidecar is a subtitle file beside a video on this computer.
+type Sidecar struct {
+	// Name is what follows the name of the video, such as ".fa.forced.srt".
+	Name string
+	Data []byte
 }
 
 // Store finds and keeps subtitles below Dir.
@@ -66,20 +80,25 @@ type Store struct {
 	// ChannelID is the channel both of them read. A video of another channel has no files there, but
 	// can have the message id one of them replies to.
 	ChannelID int64
-	// Language is the preferred language. It decides how a file that is not Unicode is decoded.
-	Language string
-	Log      *slog.Logger
+	// Beside reads the subtitle files beside a video on this computer. Nil means there are none.
+	Beside func(ctx context.Context, f media.File) ([]Sidecar, error)
+	// Languages are the user's languages, the preferred one first. They decide how a file that is not
+	// Unicode is decoded.
+	Languages []string
+	Log       *slog.Logger
 
 	flight singleflight.Group
 }
 
-// List returns the subtitles of a video in a stable order: the resolved one, then channel files
-// from oldest to newest. A channel file that cannot be read is left out and tried again next time.
+// List returns the subtitles of a video in a stable order: the files beside it, the resolved ones,
+// then channel files from oldest to newest. A file that cannot be read is left out and tried again
+// next time.
 func (s *Store) List(ctx context.Context, f media.File) ([]Track, error) {
-	out, err := readTracks(s.folder(f), resolvedFile)
+	resolved, err := readTracks(s.folder(f), resolvedFile)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
+	out := append(s.beside(ctx, f), resolved...)
 	if f.ChannelID != s.ChannelID {
 		return out, nil
 	}
@@ -89,6 +108,11 @@ func (s *Store) List(ctx context.Context, f media.File) ([]Track, error) {
 	}
 	for _, a := range s.owned(all, f) {
 		tracks, err := s.attachment(ctx, f, a)
+		if _, shared := subtitles.ParseShared(a.FileName); shared {
+			// Kino posted this one. Who posted it has the text on disk already, and two installations may post
+			// the same.
+			tracks = slices.DeleteFunc(tracks, func(t Track) bool { return listed(out, t) })
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -101,20 +125,73 @@ func (s *Store) List(ctx context.Context, f media.File) ([]Track, error) {
 	return out, nil
 }
 
+func listed(tracks []Track, one Track) bool {
+	return slices.ContainsFunc(tracks, func(t Track) bool { return t.Language == one.Language && t.Title == one.Title })
+}
+
+func (s *Store) beside(ctx context.Context, f media.File) []Track {
+	if s.Beside == nil {
+		return nil
+	}
+	files, err := s.Beside(ctx, f)
+	if err != nil {
+		s.Log.Warn("cannot read the subtitles beside a video", "message", f.MessageID, "err", err)
+	}
+	var out []Track
+	for _, one := range files {
+		ext := path.Ext(one.Name)
+		label := strings.TrimSuffix(one.Name, ext)
+		text, language := s.decode(one.Name, one.Data)
+		format := Format(ext)
+		if format == "" || strings.TrimSpace(text) == "" {
+			continue
+		}
+		title := strings.Trim(label, ".")
+		if languageCode(title) == language {
+			title = ""
+		}
+		out = append(out, Track{Language: language, Title: title, Format: format, Forced: forced(label), text: text})
+	}
+	return out
+}
+
 // Read returns the text of a track in its own format.
 func (s *Store) Read(t Track) (string, error) {
+	if t.dir == "" {
+		return t.text, nil
+	}
 	raw, err := os.ReadFile(filepath.Join(t.dir, t.File))
 	return string(raw), err
 }
 
-// SaveResolved keeps the subtitle the resolver chose for a video, replacing an earlier one.
-func (s *Store) SaveResolved(f media.File, language, format, text string) error {
+// SaveResolved keeps the subtitle the resolver chose for a video, replacing an earlier one in the
+// same language. machine marks a machine translation.
+func (s *Store) SaveResolved(f media.File, language, format, text string, machine bool) error {
 	kind := Format(format)
 	if kind == "" {
 		return ErrFormat
 	}
-	track := Track{Language: language, Format: kind, File: "resolved." + kind}
-	return writeTracks(s.folder(f), resolvedFile, []Track{track}, []string{text})
+	dir := s.folder(f)
+	tracks, err := readTracks(dir, resolvedFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	track := Track{Language: language, Format: kind, File: "resolved." + language + "." + kind}
+	if machine {
+		track.Title = machineTitle
+	}
+	if at := slices.IndexFunc(tracks, func(t Track) bool { return t.Language == language }); at >= 0 {
+		tracks[at] = track
+	} else {
+		tracks = append(tracks, track)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, track.File), []byte(text), 0o600); err != nil {
+		return err
+	}
+	return writeJSONFile(dir, resolvedFile, tracks)
 }
 
 // SaveProbe keeps the audio and subtitle tracks found inside a video.
@@ -236,17 +313,29 @@ func (s *Store) unpack(f media.File, a media.Attachment, data []byte) (tracks []
 		}
 		return tracks, texts, nil
 	}
-	files := []subtitles.SubFile{subtitles.DecodeFile(a.FileName, data, s.Language)}
+	files := []subtitles.SubFile{subtitles.DecodeFile(a.FileName, data, s.codes(a.FileName)...)}
 	if strings.EqualFold(path.Ext(a.FileName), ".zip") {
-		if files, err = subtitles.ExtractSubs(data, s.Language); err != nil {
+		if files, err = subtitles.ExtractSubs(data, s.Languages...); err != nil {
 			return nil, nil, err
 		}
 	}
+	if video := naming.Parse(f.FileName, f.Caption); video.Episode {
+		files = subtitles.ForEpisode(files, video.Season, video.Number)
+	}
 	for _, file := range files {
-		if !sameEpisode(f, file.Name) {
-			continue
+		stem := strings.TrimSuffix(path.Base(file.Name), path.Ext(file.Name))
+		if machine, shared := subtitles.ParseShared(file.Name); shared {
+			// The name is Kino's own and says nothing to a viewer, apart from the label.
+			stem = ""
+			if machine {
+				stem = machineTitle
+			}
 		}
-		add(s.languageOf(file), strings.TrimSuffix(path.Base(file.Name), path.Ext(file.Name)), file.Ext, file.Text)
+		before := len(tracks)
+		add(s.languageOf(file), stem, file.Ext, file.Text)
+		if len(tracks) > before {
+			tracks[before].Forced = forced(stem)
+		}
 	}
 	return tracks, texts, nil
 }
@@ -266,26 +355,61 @@ func embeddedTitle(inside []subtitles.Track, position int, language string) stri
 	return strings.TrimSpace(name + " (from the video)")
 }
 
-// sameEpisode leaves out the other episodes of a season pack.
-func sameEpisode(f media.File, name string) bool {
-	video, sub := naming.Parse(f.FileName, f.Caption), naming.Parse(path.Base(name), "")
-	return !video.Episode || !sub.Episode || (video.Season == sub.Season && video.Number == sub.Number)
+func (s *Store) decode(name string, data []byte) (text, language string) {
+	file := subtitles.DecodeFile(name, data, s.codes(name)...)
+	return file.Text, s.languageOf(file)
+}
+
+// codes lists the languages to try for a file that is not Unicode, the one in its name first.
+func (s *Store) codes(name string) []string {
+	if code := tagged(strings.TrimSuffix(name, path.Ext(name))); code != "" {
+		return append([]string{code}, s.Languages...)
+	}
+	return s.Languages
 }
 
 // languageOf reads a code such as the "fa" of film.fa.srt, then looks at the text itself.
 func (s *Store) languageOf(file subtitles.SubFile) string {
-	stem := strings.TrimSuffix(file.Name, path.Ext(file.Name))
-	if tag := strings.TrimPrefix(path.Ext(stem), "."); len(tag) == 2 || len(tag) == 3 {
-		if code := lang.Normalize(tag); code != "" {
-			return code
-		}
+	if code := tagged(strings.TrimSuffix(file.Name, path.Ext(file.Name))); code != "" {
+		return code
 	}
-	for _, code := range []string{s.Language, "en"} {
-		if code != "" && lang.IsLanguage(code, file.Text) {
+	for _, code := range append(slices.Clone(s.Languages), "en") {
+		if lang.IsLanguage(code, file.Text) {
 			return code
 		}
 	}
 	return ""
+}
+
+// tagged reads the language code at the end of a name, before words such as "forced". It is empty
+// when there is none.
+func tagged(stem string) string {
+	parts := strings.Split(strings.ToLower(stem), ".")
+	for i := len(parts) - 1; i > 0; i-- {
+		switch parts[i] {
+		case "forced", "sdh", "cc", "default":
+			continue
+		case "hi": // hearing impaired behind a language, and otherwise Hindi
+			if i > 1 && languageCode(parts[i-1]) != "" {
+				continue
+			}
+		}
+		return languageCode(parts[i])
+	}
+	return ""
+}
+
+// languageCode takes two letters, or three that have a short form. Many other words of three letters,
+// such as "dts" and "sub", are codes of small languages too.
+func languageCode(word string) string {
+	if code := lang.Normalize(word); len(code) == 2 {
+		return code
+	}
+	return ""
+}
+
+func forced(stem string) bool {
+	return slices.Contains(strings.Split(strings.ToLower(stem), "."), "forced")
 }
 
 func readTracks(dir, index string) ([]Track, error) {

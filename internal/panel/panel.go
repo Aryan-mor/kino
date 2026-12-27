@@ -97,9 +97,13 @@ type Options struct {
 	Mirrors func(context.Context) (any, error)
 	// MirrorDo runs add, save or remove for a mirror channel.
 	MirrorDo func(r *http.Request, action string, body map[string]any) (any, error)
+	// SubtitleChannel reports the public channel subtitles are shared in. Nil hides that card.
+	SubtitleChannel func(context.Context) (any, error)
+	// SubtitleChannelDo runs create or remove for it.
+	SubtitleChannelDo func(r *http.Request, action string, body map[string]any) (any, error)
 	// Forum reports the shared-library switch, its key and the trust list. Nil hides that card.
 	Forum func(context.Context) (any, error)
-	// ForumDo runs group, originals, trust_add or trust_remove.
+	// ForumDo runs group, originals, subtitles, trust_add or trust_remove.
 	ForumDo func(r *http.Request, action string, body map[string]any) (any, error)
 	// MirrorCreate starts a background job that makes a mirror channel. Nil hides that action.
 	MirrorCreate func(r *http.Request, body map[string]any) (any, error)
@@ -197,6 +201,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /panel/activity", p.guard(p.handleActivity))
 	mux.HandleFunc("GET /panel/series", p.guard(p.handleSeries))
 	mux.HandleFunc("POST /panel/forum/{action}", p.guard(p.handleForumAction))
+	mux.HandleFunc("POST /panel/subtitle-channel/{action}", p.guard(p.handleSubtitleChannel))
 	mux.HandleFunc("POST /panel/share/{action}", p.guard(p.handleShareAction))
 	mux.HandleFunc("POST /panel/search", p.guard(p.handleSearch))
 	mux.HandleFunc("POST /panel/auto-update", p.guard(p.handleAutoUpdate))
@@ -306,6 +311,7 @@ type state struct {
 	Language       string    `json:"language"`
 	UILanguage     string    `json:"ui_language,omitempty"`
 	SubDLSet       bool      `json:"subdl_set"`
+	OpenSubsSet    bool      `json:"opensubtitles_set"`
 	GeminiSet      bool      `json:"gemini_set"`
 	Bots           []botView `json:"bots"`
 	Addresses      []address `json:"addresses"`
@@ -323,7 +329,9 @@ type state struct {
 	Accounts       []Account `json:"accounts"`
 	Starting       bool      `json:"starting,omitempty"`
 	Forum          any       `json:"forum,omitempty"`
-	Paused         bool      `json:"paused"`
+	// SubtitleChannel is the public channel of this installation for shared subtitles.
+	SubtitleChannel any  `json:"subtitle_channel,omitempty"`
+	Paused          bool `json:"paused"`
 }
 
 func (p *panel) handleUILanguage(w http.ResponseWriter, r *http.Request) {
@@ -450,6 +458,14 @@ func (p *panel) handleState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Mirrors = list
+	}
+	if p.o.SubtitleChannel != nil {
+		view, err := p.o.SubtitleChannel(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		s.SubtitleChannel = view
 	}
 	if p.o.Forum != nil {
 		view, err := p.o.Forum(r.Context())
@@ -831,6 +847,23 @@ func writeJob(w http.ResponseWriter, out any, err error) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (p *panel) handleSubtitleChannel(w http.ResponseWriter, r *http.Request) {
+	if !setup.TrustedClient(r) {
+		writeError(w, http.StatusForbidden, "Change a channel from this computer or over Tailscale. The panel is plain HTTP.")
+		return
+	}
+	if p.o.SubtitleChannelDo == nil {
+		writeError(w, http.StatusNotFound, "unknown action")
+		return
+	}
+	body := readBody(w, r)
+	if body == nil {
+		return
+	}
+	out, err := p.o.SubtitleChannelDo(r, r.PathValue("action"), body)
+	writeJob(w, out, err)
+}
+
 func (p *panel) handleMirrorAction(w http.ResponseWriter, r *http.Request) {
 	action := r.PathValue("action")
 	if action == "visibility" || action == "admin" {
@@ -865,6 +898,7 @@ type settingsBody struct {
 	Channel  *string `json:"channel"`
 	Language *string `json:"language"`
 	SubDL    *string `json:"subdl"`
+	OpenSubs *string `json:"opensubtitles"`
 	Gemini   *string `json:"gemini"`
 }
 
@@ -930,7 +964,7 @@ func (p *panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := checkSubtitleKeys(r.Context(), body.SubDL, body.Gemini); err != nil {
+	if err := checkSubtitleKeys(r.Context(), body); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -952,6 +986,9 @@ func (p *panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if body.SubDL != nil {
 		keys["SUBDL_API_KEYS"] = strings.TrimSpace(*body.SubDL)
 	}
+	if body.OpenSubs != nil {
+		keys["OPENSUBTITLES_API_KEY"] = strings.TrimSpace(*body.OpenSubs)
+	}
 	if body.Gemini != nil {
 		keys["GEMINI_API_KEY"] = strings.TrimSpace(*body.Gemini)
 	}
@@ -966,15 +1003,20 @@ func (p *panel) handleSettings(w http.ResponseWriter, r *http.Request) {
 
 // checkSubtitleKeys tries each new key against its service. An empty value removes a saved key
 // and is not called. The key itself is never put in the error.
-func checkSubtitleKeys(ctx context.Context, subdl, gemini *string) error {
+func checkSubtitleKeys(ctx context.Context, body settingsBody) error {
 	var problems []string
-	if subdl != nil && strings.TrimSpace(*subdl) != "" {
-		if err := subtitles.CheckSubDL(ctx, *subdl); err != nil {
-			problems = append(problems, err.Error())
+	for _, k := range []struct {
+		key   *string
+		check func(context.Context, string) error
+	}{
+		{body.SubDL, subtitles.CheckSubDL},
+		{body.OpenSubs, subtitles.CheckOpenSubtitles},
+		{body.Gemini, subtitles.CheckGemini},
+	} {
+		if k.key == nil || strings.TrimSpace(*k.key) == "" {
+			continue
 		}
-	}
-	if gemini != nil && strings.TrimSpace(*gemini) != "" {
-		if err := subtitles.CheckGemini(ctx, *gemini); err != nil {
+		if err := k.check(ctx, *k.key); err != nil {
 			problems = append(problems, err.Error())
 		}
 	}
@@ -1101,6 +1143,7 @@ type fileSettings struct {
 	indexSkipCam   bool
 	senders        []string
 	subdlSet       bool
+	openSubsSet    bool
 	geminiSet      bool
 }
 
@@ -1127,6 +1170,7 @@ func readFile(path string) (fileSettings, error) {
 	}
 	s.language = m["SUBTITLE_LANGUAGE"]
 	s.subdlSet = strings.TrimSpace(m["SUBDL_API_KEYS"]) != ""
+	s.openSubsSet = strings.TrimSpace(m["OPENSUBTITLES_API_KEY"]) != ""
 	s.geminiSet = strings.TrimSpace(m["GEMINI_API_KEY"]) != ""
 	if code, ok := config.NormalizeUILanguage(m["UI_LANGUAGE"]); ok {
 		s.uiLanguage = code
@@ -1155,7 +1199,7 @@ func (p *panel) snapshot() (state, error) {
 			live[b.ID] = b
 		}
 	}
-	s := state{ChannelID: cur.channel, Language: cur.language, UILanguage: cur.uiLanguage, SubDLSet: cur.subdlSet, GeminiSet: cur.geminiSet, Bots: []botView{}, Seerr: p.o.Seerr, Accounts: []Account{}, TelegramSearch: cur.telegramSearch, AutoUpdate: cur.autoUpdate, IndexQualities: cur.indexQualities, IndexSkipCam: cur.indexSkipCam, Senders: cur.senders}
+	s := state{ChannelID: cur.channel, Language: cur.language, UILanguage: cur.uiLanguage, SubDLSet: cur.subdlSet, OpenSubsSet: cur.openSubsSet, GeminiSet: cur.geminiSet, Bots: []botView{}, Seerr: p.o.Seerr, Accounts: []Account{}, TelegramSearch: cur.telegramSearch, AutoUpdate: cur.autoUpdate, IndexQualities: cur.indexQualities, IndexSkipCam: cur.indexSkipCam, Senders: cur.senders}
 	// The API this build ships with is not a value the person chose. The panel says "default"
 	// and never sends that id, even when only the hash was replaced.
 	if defID, defHash, ok := config.DefaultAPI(); ok && cur.apiID == defID && cur.hash == defHash {

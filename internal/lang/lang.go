@@ -139,10 +139,15 @@ func IsLanguage(code, subtitleText string) bool {
 	if letters < minDetectLetters {
 		return false
 	}
+	// A file often starts with credits and adverts in other letters, so the middle is read too.
+	return sampleIs(code, text) || len(text) > maxDetectBytes && sampleIs(code, text[len(text)/2:])
+}
+
+func sampleIs(code, text string) bool {
 	if len(text) > maxDetectBytes {
-		text = strings.ToValidUTF8(text[:maxDetectBytes], "")
+		text = text[:maxDetectBytes]
 	}
-	info := whatlanggo.Detect(text)
+	info := whatlanggo.Detect(strings.ToValidUTF8(text, ""))
 	// The three-letter code is used because some languages, Persian among them, have no
 	// two-letter code in the detection library.
 	return info.IsReliable() && Normalize(info.Lang.Iso6393()) == code

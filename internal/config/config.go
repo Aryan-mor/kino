@@ -59,6 +59,8 @@ type Config struct {
 	SubtitlesOnline bool
 	// SubDLKeys are subdl.com API keys. Empty leaves that provider off.
 	SubDLKeys []string
+	// OpenSubtitlesKey is an API key of opensubtitles.com. Empty leaves that provider off.
+	OpenSubtitlesKey string
 	// GeminiAPIKey is the user's AI Studio key. Empty leaves translation off.
 	GeminiAPIKey string
 	FFprobePath  string
@@ -97,6 +99,9 @@ type Config struct {
 	// SignedLibrary turns on the shared library: new files are reposted with a signed caption that
 	// other installations can read. Off keeps the channel as it always was.
 	SignedLibrary bool
+	// ShareSubtitles posts the subtitles found or translated here under their videos in the shared
+	// library. Off unless SHARE_SUBTITLES=true.
+	ShareSubtitles bool
 	// TelegramSearch looks up requested titles on Telegram with the signed-in account and copies a
 	// file it finds into the library. On unless TELEGRAM_SEARCH=false.
 	TelegramSearch bool
@@ -231,6 +236,7 @@ func Load(envPath string) (Config, error) {
 		AdminUser:        get("KINO_ADMIN_USER", "admin"),
 		AdminPassword:    get("KINO_ADMIN_PASSWORD", ""),
 		GeminiAPIKey:     strings.TrimSpace(get("GEMINI_API_KEY", "")),
+		OpenSubtitlesKey: strings.TrimSpace(get("OPENSUBTITLES_API_KEY", "")),
 	}
 
 	for _, key := range strings.Split(get("SUBDL_API_KEYS", ""), ",") {
@@ -350,6 +356,7 @@ func Load(envPath string) (Config, error) {
 		}
 	}
 	c.SignedLibrary = strings.EqualFold(get("SIGNED_LIBRARY", ""), "true")
+	c.ShareSubtitles = strings.EqualFold(get("SHARE_SUBTITLES", ""), "true")
 	search := strings.TrimSpace(get("TELEGRAM_SEARCH", "true"))
 	c.TelegramSearch = search == "" || strings.EqualFold(search, "true") || search == "1"
 	c.SearchMinMinutes = getInt("TELEGRAM_SEARCH_MIN_MINUTES", 10, fail)

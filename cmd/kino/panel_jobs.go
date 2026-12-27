@@ -262,9 +262,55 @@ func ownedView(owned []tgsetup.OwnedBot) []map[string]any {
 }
 
 func createMirror(ctx context.Context, cat *catalog.Catalog, pool *tgpool.Pool, users botAccounts, envPath string, main int64, title string, public bool, preferred string, kinds []string, fresh bool, progress panel.Step) (any, error) {
+	var row catalog.Mirror
+	spec := channelSpec{title: title, preferred: preferred, public: public, fresh: fresh}
+	made, err := makeChannel(ctx, pool, users, envPath, main, spec, func(ch tgsetup.Created, _ string) (err error) {
+		row, err = cat.AddMirror(ctx, ch.ID, 0, ch.Title, kinds)
+		return err
+	}, progress)
+	if made.result == nil {
+		return nil, err
+	}
+	if err != nil {
+		return made.result, err
+	}
+	if made.username != "" {
+		if err := cat.SetMirrorUsername(ctx, row.ID, made.username); err != nil {
+			return made.result, err
+		}
+	}
+	if fresh {
+		// The new bot joins the pool at the next start. Until then the mirror says so instead of
+		// showing a send error.
+		_ = cat.SetMirrorError(ctx, row.ID, "waits for a restart: the new bot connects then")
+	}
+	made.result["id"] = row.ID
+	return made.result, nil
+}
+
+// channelSpec is what a new channel should be like.
+type channelSpec struct {
+	title, preferred string
+	public           bool
+	// fresh makes a new bot for the channel.
+	fresh bool
+}
+
+// madeChannel is a channel makeChannel made. result is what the panel job answers, and is nil when
+// the job failed before there was anything to say.
+type madeChannel struct {
+	username string
+	result   map[string]any
+}
+
+// makeChannel makes a channel, muted and archived, with the bots as admins, and hands it to save.
+// Until save succeeds a failure removes the channel again.
+func makeChannel(ctx context.Context, pool *tgpool.Pool, users botAccounts, envPath string, main int64, spec channelSpec, save func(ch tgsetup.Created, username string) error, progress panel.Step) (madeChannel, error) {
+	var made madeChannel
+	title, public, preferred, fresh := spec.title, spec.public, spec.preferred, spec.fresh
 	ctx, err := share.Pin(ctx, users, strconv.FormatInt(main, 10))
 	if err != nil {
-		return nil, err
+		return made, err
 	}
 	progress("Creating the channel", "wait")
 	val, err := users.Run(ctx, func(ctx context.Context, api *tg.Client) (any, error) {
@@ -272,11 +318,11 @@ func createMirror(ctx context.Context, cat *catalog.Catalog, pool *tgpool.Pool, 
 	})
 	if err != nil {
 		progress("Creating the channel", "bad")
-		return nil, err
+		return made, err
 	}
 	ch := val.(tgsetup.Created)
 	progress("Channel "+ch.Title+" created", "ok")
-	// Until the mirror is saved, a failure removes the new channel again. Otherwise every retry would
+	// Until the channel is saved, a failure removes the new channel again. Otherwise every retry would
 	// leave one more empty channel in the account. A bot made on the way keeps its token either way.
 	saved := false
 	created := ch
@@ -305,7 +351,7 @@ func createMirror(ctx context.Context, cat *catalog.Catalog, pool *tgpool.Pool, 
 		})
 		if err != nil {
 			progress("Choosing a public name", "bad")
-			return nil, err
+			return made, err
 		}
 		username, _ = named.(string)
 		progress("Public name @"+username, "ok")
@@ -331,11 +377,12 @@ func createMirror(ctx context.Context, cat *catalog.Catalog, pool *tgpool.Pool, 
 		link = "https://t.me/" + username
 	}
 	result := map[string]any{"ok": true, "channel_id": ch.ID, "title": ch.Title, "username": username, "link": link}
+	made = madeChannel{username: username, result: result}
 
 	if fresh {
 		mainCh, err := resolveCreated(ctx, users, main)
 		if err != nil {
-			return result, err
+			return made, err
 		}
 		runner := &tgsetup.Runner{S: users, Pause: tgsetup.NewBotPause}
 		bot, err := runner.NewBotFor(ctx, []tgsetup.Created{mainCh, ch}, func(text, state string) { progress(text, state) })
@@ -347,40 +394,28 @@ func createMirror(ctx context.Context, cat *catalog.Catalog, pool *tgpool.Pool, 
 			}
 		}
 		if err != nil {
-			return result, err
+			return made, err
 		}
 	}
 	if err := promoteAllBots(ctx, users, pool, ch, progress); err != nil {
-		return result, err
+		return made, err
 	}
 	if !fresh {
 		acceptBot, err := pool.ReadyBot()
 		if err != nil {
-			return result, err
+			return made, err
 		}
 		got, titleGot, err := pool.AcceptMirror(ctx, acceptBot, ch.ID, username)
 		if err != nil {
-			return result, err
+			return made, err
 		}
 		ch.ID, ch.Title = got, titleGot
 	}
-	row, err := cat.AddMirror(ctx, ch.ID, 0, ch.Title, kinds)
-	if err != nil {
-		return result, err
+	if err := save(ch, username); err != nil {
+		return made, err
 	}
 	saved = true
-	if username != "" {
-		if err := cat.SetMirrorUsername(ctx, row.ID, username); err != nil {
-			return result, err
-		}
-	}
-	if fresh {
-		// The new bot joins the pool at the next start. Until then the mirror says so instead of
-		// showing a send error.
-		_ = cat.SetMirrorError(ctx, row.ID, "waits for a restart: the new bot connects then")
-	}
-	result["id"] = row.ID
-	return result, nil
+	return made, nil
 }
 
 func resolveCreated(ctx context.Context, users botAccounts, id int64) (tgsetup.Created, error) {

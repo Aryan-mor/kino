@@ -628,6 +628,7 @@ func TestDeletedVideoTakesOnlyItsOwnArchiveWithIt(t *testing.T) {
 	r.src.attachment(3, ArchivePrefix+"1-100.zip", 1)
 	r.src.attachment(4, "my own subtitle.srt", 1)
 	r.src.attachment(5, ArchivePrefix+"2-200.zip", 2)
+	r.src.attachment(6, "Heat.kino-shared.fa.srt", 1)
 	if _, err := r.idx.Sync(ctx, FullWindow); err != nil {
 		t.Fatal(err)
 	}
@@ -635,8 +636,8 @@ func TestDeletedVideoTakesOnlyItsOwnArchiveWithIt(t *testing.T) {
 	if _, err := r.idx.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.src.deleted) != 1 || r.src.deleted[0] != 3 {
-		t.Errorf("deleted %v, want only the archive of the removed video", r.src.deleted)
+	if !slices.Equal(r.src.deleted, []int{3, 6}) {
+		t.Errorf("deleted %v, want only what Kino posted under the removed video", r.src.deleted)
 	}
 }
 

@@ -780,6 +780,37 @@ func (s *Service) Resign(ctx context.Context, f media.File, archiveHash string) 
 // signed line that names the video and the archive, and the same hashtag as the video, so one search
 // finds both. It returns an empty string when the post cannot be read.
 func (s *Service) ArchiveCaption(ctx context.Context, f media.File, archiveHash string, tracks []sign.Track) string {
+	h, meta, ok := s.signedHead(ctx, f)
+	if !ok {
+		return ""
+	}
+	subs := sign.Subs{DocID: f.DocID, VideoHash: meta.Hash, ArchiveHash: archiveHash, Tracks: sign.KnownTracks(tracks)}
+	return s.subsCaption("💬 "+titleOf(h), subs, h.LookupTag())
+}
+
+// SubtitleCaption is the caption of one subtitle file posted under a signed post. A machine translation says
+// so, to a person and in its signed line, and has no language hashtag: a search for a subtitle in that
+// language must not take it for a person's work. It returns an empty string when the post cannot be read.
+func (s *Service) SubtitleCaption(ctx context.Context, f media.File, hash string, track sign.Track, machine bool) string {
+	h, meta, ok := s.signedHead(ctx, f)
+	if !ok {
+		return ""
+	}
+	head := "💬 " + titleOf(h)
+	episode := meta.Kind == "e"
+	tags := naming.Tag(episode, meta.TMDB, meta.Season, meta.Episode)
+	if machine {
+		head += "\n🤖 Machine translation"
+		track.Codec += ".mt"
+	} else if tagged := naming.TagWith(episode, meta.TMDB, meta.Season, meta.Episode, "", track.Lang); tagged != tags {
+		tags += " " + tagged
+	}
+	subs := sign.Subs{DocID: f.DocID, VideoHash: meta.Hash, ArchiveHash: hash, Tracks: []sign.Track{track}}
+	return s.subsCaption(head, subs, tags)
+}
+
+// signedHead reads the signed post of a file again, because its caption may have changed.
+func (s *Service) signedHead(ctx context.Context, f media.File) (naming.Head, sign.Meta, bool) {
 	file, err := s.fresh(ctx, f.MessageID)
 	if err != nil || file == nil {
 		file = &f
@@ -787,20 +818,24 @@ func (s *Service) ArchiveCaption(ctx context.Context, f media.File, archiveHash 
 	_, body := sign.SplitHeader(file.Caption)
 	meta, ok := sign.ParseCaption(body)
 	if !ok {
-		return ""
+		return naming.Head{}, sign.Meta{}, false
 	}
-	h := s.headOf(file, meta)
-	title := h.Title
-	if title == "" {
-		title = "Untitled"
+	return s.headOf(file, meta), meta, true
+}
+
+func titleOf(h naming.Head) string {
+	if h.Title == "" {
+		return "Untitled"
 	}
-	subs := sign.Subs{DocID: f.DocID, VideoHash: meta.Hash, ArchiveHash: archiveHash, Tracks: sign.KnownTracks(tracks)}
-	tag := h.LookupTag()
+	return h.Title
+}
+
+// subsCaption signs subs between head and the hashtags. Tracks are left out from the end until it fits.
+func (s *Service) subsCaption(head string, subs sign.Subs, tags string) string {
 	for {
-		line := s.Key.SignSubs(subs)
-		out := "💬 " + title + "\n" + line
-		if tag != "" {
-			out += "\n" + tag
+		out := head + "\n" + s.Key.SignSubs(subs)
+		if tags != "" {
+			out += "\n" + tags
 		}
 		if sign.CaptionLen(out) <= sign.CaptionLimit {
 			return out

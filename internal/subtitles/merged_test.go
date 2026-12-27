@@ -3,6 +3,7 @@ package subtitles
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"math/rand"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMergedReadsReturnTheSameBytes(t *testing.T) {
@@ -134,6 +136,50 @@ func TestManyTracksFromARealMuxer(t *testing.T) {
 				t.Fatalf("%d reads for %d lines, nothing was merged", len(tr.reads), tracks*lines)
 			}
 		})
+	}
+}
+
+// supSegment is one part of a picture subtitle, as a .sup file holds it.
+func supSegment(kind byte, at time.Duration, body ...byte) []byte {
+	out := binary.BigEndian.AppendUint32([]byte("PG"), uint32(at.Milliseconds()*90))
+	out = append(out, 0, 0, 0, 0, kind)
+	return append(binary.BigEndian.AppendUint16(out, uint16(len(body))), body...)
+}
+
+// Picture subtitles must come out as the file they were made from, with the time of each picture.
+func TestPictureSubtitlesFromARealMuxer(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	var sup []byte
+	for i, at := range []time.Duration{0, 2 * time.Second, 64500 * time.Millisecond} {
+		sup = append(sup, supSegment(0x16, at, 2, 128, 1, 104, 0x10, 0, byte(i), 0x80, 0, 0, 1, 0, 0, 0, 0, 0, 10, 0, 10)...)
+		sup = append(sup, supSegment(0x17, at, 1, 0, 0, 10, 0, 10, 0, 8, 0, 2)...)
+		sup = append(sup, supSegment(0x14, at, 0, 0, 1, 235, 128, 128, 255)...)
+		sup = append(sup, supSegment(0x15, at, 0, 0, 0, 0xC0, 0, 0, 12, 0, 8, 0, 2, 0, 0x88, 1, 0, 0, 0)...)
+		sup = append(sup, supSegment(0x80, at)...)
+	}
+	dir := t.TempDir()
+	in, film := filepath.Join(dir, "in.sup"), filepath.Join(dir, "film.mkv")
+	if err := os.WriteFile(in, sup, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=5:duration=70", "-i", in,
+		"-map", "0:v", "-map", "1:s", "-c:v", "mpeg4", "-c:s", "copy", film).CombinedOutput()
+	if err != nil {
+		t.Skipf("this ffmpeg cannot make the sample: %v %s", err, out)
+	}
+	data, err := os.ReadFile(film)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ExtractSparse(t.Context(), bytes.NewReader(data), int64(len(data)), []ExtractTrack{{Position: 1, Codec: "pgssub", Ext: "sup"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got[1], sup) {
+		t.Fatalf("got %d bytes, want %d\n%x\n%x", len(got[1]), len(sup), got[1], sup)
 	}
 }
 

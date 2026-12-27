@@ -3,6 +3,7 @@ package jfapi
 import (
 	"context"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/Aryan-mor/kino/internal/extsubs"
@@ -238,6 +239,7 @@ func (s *Server) external(ctx context.Context, n *node, v version, first int, to
 		m := newStream("Subtitle", first+i)
 		m.Codec, m.Language, m.Title = codec, iso3(t.Language), t.Title
 		m.DisplayTitle = trackTitle(t.Language, t.Title, codec) + " - External"
+		m.IsForced = t.Forced
 		m.IsExternal, m.IsTextSubtitleStream, m.SupportsExternalStream = true, true, true
 		m.DeliveryMethod, m.IsExternalURL = "External", &notURL
 		m.DeliveryURL = withToken("/Videos/"+n.ID+"/"+v.ID+"/Subtitles/"+itoa(m.Index)+"/0/Stream."+t.Format, token)
@@ -281,19 +283,25 @@ func (s *Server) source(ctx context.Context, n *node, v version, withExternal bo
 	return src, nil
 }
 
-// defaultStreams picks the first sound track, and the first subtitle in the user's language.
+// defaultStreams picks the first sound track, and the first subtitle in the most preferred language
+// that has one. Somebody who prefers the language of the sound needs no subtitle in a later one.
 func (s *Server) defaultStreams(streams []mediaStream) (audio, subtitle *int) {
-	want := iso3(s.opts.Language)
-	for _, m := range streams {
-		index := m.Index
-		switch {
-		case m.Type == "Audio" && audio == nil:
-			audio = &index
-		case m.Type == "Subtitle" && subtitle == nil && want != "" && m.Language == want:
-			subtitle = &index
+	spoken := ""
+	if i := slices.IndexFunc(streams, func(m mediaStream) bool { return m.Type == "Audio" }); i >= 0 {
+		audio, spoken = &streams[i].Index, streams[i].Language
+	}
+	for _, code := range s.opts.Languages {
+		want := iso3(code)
+		for i, m := range streams {
+			if m.Type == "Subtitle" && m.Language == want && !m.IsForced {
+				return audio, &streams[i].Index
+			}
+		}
+		if spoken == want {
+			break
 		}
 	}
-	return audio, subtitle
+	return audio, nil
 }
 
 // sources describes every file of an item.

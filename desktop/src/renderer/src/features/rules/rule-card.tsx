@@ -23,7 +23,7 @@ export const actionText = (action: RuleAction): { name: string; when: string; mi
     case "translate_subtitle":
       return {
         name: t("Translate an English subtitle"),
-        when: t("When no subtitle was found for a favorite"),
+        when: t("When no subtitle was found for a favorite or a request"),
         missing: t("This needs a subtitle language other than English and a Gemini key."),
       };
     case "extract_subtitles":

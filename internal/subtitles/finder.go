@@ -153,6 +153,16 @@ func fitsRuntime(f SubFile, seconds int) bool {
 	return end >= 0.6*float64(seconds) && end <= 1.15*float64(seconds)
 }
 
+// MinCuesPerMinute decides that a track is hollow, such as an advertisement or signs only, tagged as a
+// full subtitle. Normal dialogue runs near ten cues a minute.
+const MinCuesPerMinute = 2
+
+// IsDialogue reports that a .srt holds all that is said in a video of this running time.
+func IsDialogue(srt string, seconds int) bool {
+	cues := strings.Count(srt, "-->")
+	return cues > 0 && cues*60 >= MinCuesPerMinute*seconds && fitsRuntime(SubFile{Ext: ".srt", Text: srt}, seconds)
+}
+
 var ordinals = map[string]int{
 	"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7,
 	"eighth": 8, "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12, "thirteenth": 13,

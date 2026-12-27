@@ -27,12 +27,14 @@ type SubFile struct {
 	Name string
 	Ext  string // ".srt" or ".ass"
 	Text string
+	// Machine is a machine translation.
+	Machine bool
 }
 
 // ExtractSubs returns the .srt and .ass files of a pack. Entry names are never used as
 // paths, and each entry is size limited, because the archive comes from a third party. The
-// language decides how a file that is not Unicode is decoded.
-func ExtractSubs(zipBytes []byte, code string) ([]SubFile, error) {
+// languages decide how a file that is not Unicode is decoded.
+func ExtractSubs(zipBytes []byte, codes ...string) ([]SubFile, error) {
 	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
 		return nil, fmt.Errorf("subtitle zip: %w", err)
@@ -55,7 +57,7 @@ func ExtractSubs(zipBytes []byte, code string) ([]SubFile, error) {
 		if err != nil || len(data) == 0 {
 			continue
 		}
-		text := decodeText(data, code)
+		text := decodeText(data, codes...)
 		if ext == ".srt" {
 			text = stripAdCue(text)
 		}
@@ -65,13 +67,14 @@ func ExtractSubs(zipBytes []byte, code string) ([]SubFile, error) {
 }
 
 // DecodeFile prepares one subtitle file that did not come from an archive.
-func DecodeFile(name string, data []byte, code string) SubFile {
-	return SubFile{Name: name, Ext: strings.ToLower(path.Ext(name)), Text: decodeText(data, code)}
+func DecodeFile(name string, data []byte, codes ...string) SubFile {
+	return SubFile{Name: name, Ext: strings.ToLower(path.Ext(name)), Text: decodeText(data, codes...)}
 }
 
 // decodeText turns a subtitle file into UTF-8. UTF-16 is checked first, because those bytes
-// also decode under a legacy encoding and would come out as garbage.
-func decodeText(b []byte, code string) string {
+// also decode under a legacy encoding and would come out as garbage. For a legacy encoding, the first
+// language that the text turns out to be in wins, and otherwise the first one given.
+func decodeText(b []byte, codes ...string) string {
 	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
 	switch {
 	case len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE:
@@ -83,10 +86,23 @@ func decodeText(b []byte, code string) string {
 	case utf8.Valid(b):
 		return string(b)
 	}
-	if dec, err := lang.LegacyDecoder(code).NewDecoder().Bytes(b); err == nil {
-		return string(dec)
+	first := ""
+	for _, code := range codes {
+		dec, err := lang.LegacyDecoder(code).NewDecoder().Bytes(b)
+		if err != nil {
+			continue
+		}
+		if len(codes) == 1 || lang.IsLanguage(code, string(dec)) {
+			return string(dec)
+		}
+		if first == "" {
+			first = string(dec)
+		}
 	}
-	return string(b)
+	if first == "" {
+		return string(b)
+	}
+	return first
 }
 
 func decodeUTF16(b []byte, endian unicode.Endianness) string {
@@ -199,6 +215,27 @@ func pickEpisode(files []SubFile, season, episode int) *SubFile {
 		}
 	}
 	return episodeOnly
+}
+
+// ForEpisode leaves out the other episodes of a season pack. When no name has an episode number, all
+// files are for the one episode.
+func ForEpisode(files []SubFile, season, episode int) []SubFile {
+	var mine []SubFile
+	numbered := false
+	for _, f := range files {
+		se := parseSeasonEpisode(path.Base(f.Name))
+		if !se.hasE {
+			continue
+		}
+		numbered = true
+		if se.episode == episode && (!se.hasS || se.season == season) {
+			mine = append(mine, f)
+		}
+	}
+	if !numbered {
+		return files
+	}
+	return mine
 }
 
 // pickMovie prefers a full dialogue track over hearing-impaired or forced-only copies, and the

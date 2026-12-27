@@ -144,6 +144,46 @@ func TestWhatHappensToAFile(t *testing.T) {
 	}
 }
 
+func TestSubtitlesBesideAVideo(t *testing.T) {
+	r := newRig(t)
+	for _, name := range []string{
+		"Arrival (2016) 1080p.mkv", "Arrival (2016) 1080p.fa.srt", "arrival (2016) 1080p.EN.ass", "Arrival (2016) 1080p.srt",
+		"Arrival (2016) 1080p.nfo", "Arrival (2016).srt", "Arrival (2016) 1080p.cut.fa.srt", "Arrival (2016) 1080p.cut.mkv", "Arrival (2016) 1080p.cut.mp4",
+		"Arrival (2016) 1080p.txt.srt/inside", "other/Arrival (2016) 1080p.de.srt",
+	} {
+		r.write(name, name)
+	}
+	r.scan()
+	all, err := r.Cat.All(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range all {
+		files, err := r.Subtitles(t.Context(), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, one := range files {
+			got = append(got, one.Name)
+			if !strings.HasSuffix(string(one.Data), one.Name) {
+				t.Errorf("%s holds %q", one.Name, one.Data)
+			}
+		}
+		slices.Sort(got)
+		want := ".EN.ass .fa.srt .srt"
+		if strings.Contains(f.Key, ".cut.") {
+			want = ".fa.srt"
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s has %q, want %q", f.Key, got, want)
+		}
+	}
+	if files, err := r.Subtitles(t.Context(), media.File{MessageID: 1}); err != nil || files != nil {
+		t.Errorf("a post in the channel has %v, %v", files, err)
+	}
+}
+
 func TestChoosingFolders(t *testing.T) {
 	r := newRig(t)
 	r.write("Arrival (2016).mkv", "one")

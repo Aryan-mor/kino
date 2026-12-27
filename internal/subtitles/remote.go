@@ -2,6 +2,7 @@ package subtitles
 
 import (
 	"context"
+	"errors"
 	"path"
 	"strings"
 
@@ -67,7 +68,7 @@ func FindRemote(ctx context.Context, src RemoteSource, q RemoteQuery) (*SubFile,
 		tried++
 		file, err := subtitleOf(ctx, src, hit, q)
 		if err != nil {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || errors.Is(err, ErrLimited) {
 				return nil, err
 			}
 			continue
@@ -101,6 +102,11 @@ func subtitleOf(ctx context.Context, src RemoteSource, hit RemoteHit, q RemoteQu
 		}
 		target = next
 	} else if !subName(hit.Name) {
+		return nil, nil
+	}
+	// A machine translation from another library is no subtitle somebody made. Passed on from here it would
+	// lose its label.
+	if machine, _ := ParseShared(target.Name); machine {
 		return nil, nil
 	}
 	name, data, err := src.Download(ctx, target.ChannelID, target.AccessHash, target.MessageID)

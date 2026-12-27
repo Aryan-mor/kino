@@ -368,8 +368,9 @@ CREATE TABLE IF NOT EXISTS index_shared (
 );
 `
 
-// UnsharedMirrorPosts returns copied posts of public mirrors that were not shared with the hashtag
-// index yet, oldest first.
+// UnsharedMirrorPosts returns copied posts of public mirrors, and posted subtitles, that were not
+// shared with the hashtag index yet, oldest first. A subtitle has mirror 0, its own id as the
+// message id and its hashtag as the caption.
 func (c *Catalog) UnsharedMirrorPosts(ctx context.Context, limit int) ([]SharePost, error) {
 	rows, err := c.db.QueryContext(ctx, `
 		SELECT s.mirror_id, s.message_id, s.dest_id, m.username, f.caption
@@ -378,7 +379,11 @@ func (c *Catalog) UnsharedMirrorPosts(ctx context.Context, limit int) ([]SharePo
 		JOIN files f ON f.message_id = s.message_id
 		WHERE s.dest_id > 0 AND m.username <> ''
 		  AND NOT EXISTS (SELECT 1 FROM index_shared i WHERE i.mirror_id = s.mirror_id AND i.message_id = s.message_id)
-		ORDER BY s.dest_id LIMIT ?`, limit)
+		UNION ALL
+		SELECT 0, p.id, p.message_id, p.username, p.tag
+		FROM subtitle_posts p
+		WHERE NOT EXISTS (SELECT 1 FROM index_shared i WHERE i.mirror_id = 0 AND i.message_id = p.id)
+		ORDER BY 3 LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}

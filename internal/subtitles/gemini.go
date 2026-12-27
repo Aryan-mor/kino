@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -68,7 +69,7 @@ func (g *Gemini) Translate(ctx context.Context, srt, targetLang string) (string,
 func (g *Gemini) translateBatch(ctx context.Context, batch []srtCue, lang string, retried bool) ([]srtCue, error) {
 	reply, err := g.generate(ctx, geminiPrompt(numberedCues(batch), lang))
 	if err != nil {
-		if !retried && strings.Contains(err.Error(), "HTTP 429") {
+		if !retried && errors.Is(err, ErrLimited) {
 			select {
 			case <-time.After(2 * time.Second):
 			case <-ctx.Done():
@@ -104,7 +105,9 @@ func (g *Gemini) generate(ctx context.Context, prompt string) (string, error) {
 		if err == nil {
 			return text, nil
 		}
-		last = err
+		if !errors.Is(last, ErrLimited) {
+			last = err
+		}
 		if strings.Contains(err.Error(), "HTTP 401") || strings.Contains(err.Error(), "HTTP 403") || strings.Contains(err.Error(), "api key rejected") {
 			return "", err
 		}
@@ -148,6 +151,9 @@ func (g *Gemini) post(ctx context.Context, base, model, prompt string) (string, 
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		if res.StatusCode == http.StatusBadRequest && strings.Contains(strings.ToLower(string(raw)), "api key") {
 			return "", fmt.Errorf("gemini: api key rejected")
+		}
+		if res.StatusCode == http.StatusTooManyRequests {
+			return "", fmt.Errorf("gemini: %w model=%s", ErrLimited, model)
 		}
 		return "", fmt.Errorf("gemini: HTTP %d model=%s", res.StatusCode, model)
 	}
