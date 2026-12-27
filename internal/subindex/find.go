@@ -76,7 +76,7 @@ func (s *Source) Lookup(ctx context.Context, m subtitles.Meta, language string, 
 		return nil
 	}
 	refs := candidates(s.entries(ctx, want), want)
-	if len(refs) == 0 {
+	if len(refs) == 0 || s.resting() {
 		return nil
 	}
 	if s.Pin != nil {
