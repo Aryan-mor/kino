@@ -163,7 +163,7 @@ func (b *builtin) start(ctx context.Context, cfg config.Config, cat, homeCat *ca
 		return err
 	}
 	b.asked = newRequestQueue(b.queue, titles, log)
-	b.picks = &picker{titles: titles, cat: cat, log: log}
+	b.picks = &picker{titles: titles, cat: cat, folder: b.api.MovieFolder, log: log}
 	b.queue.OnRequest(b.asked.search)
 	return nil
 }

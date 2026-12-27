@@ -617,6 +617,11 @@ func (p Parsed) RelPath(messageID int, suffix string) string {
 	return path.Join("Movies", Sanitize(base), Sanitize(base+versionTail(p.Label, suffix)+".strm"))
 }
 
+// InFolder is the path of another file of the film that is in this folder under Movies.
+func (p Parsed) InFolder(folder, suffix string) string {
+	return path.Join("Movies", folder, Sanitize(folder+versionTail(p.Label, suffix)+".strm"))
+}
+
 func versionTail(parts ...string) string {
 	tail := ""
 	for _, part := range parts {

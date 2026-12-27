@@ -421,6 +421,20 @@ func (x *Indexer) add(ctx context.Context, f media.File) error {
 		return errSkip
 	}
 	p := naming.Parse(f.FileName, f.Caption)
+	// A file a person picked for a film joins that film, whatever its name says.
+	picked, folder, err := x.cat.PickedDoc(ctx, f.DocID)
+	if err != nil {
+		return err
+	}
+	if picked > 0 {
+		p.TMDBID, p.Episode = picked, false
+	}
+	relPath := func(suffix string) string {
+		if folder != "" {
+			return p.InFolder(folder, suffix)
+		}
+		return p.RelPath(f.MessageID, suffix)
+	}
 	fromTitle := 0
 	if !p.Matchable() {
 		id, ok, err := x.identify(ctx, p)
@@ -441,13 +455,13 @@ func (x *Indexer) add(ctx context.Context, f media.File) error {
 	if !f.Kept && x.wrongCountry(ctx, f, tmdb, episode) {
 		return errSkip
 	}
-	rel := p.RelPath(f.MessageID, "")
+	rel := relPath("")
 	taken, err := x.cat.PathTaken(ctx, rel, f.MessageID)
 	if err != nil {
 		return err
 	}
 	if taken {
-		rel = p.RelPath(f.MessageID, "tg"+strconv.Itoa(f.MessageID))
+		rel = relPath("tg" + strconv.Itoa(f.MessageID))
 	}
 	f.RelPath = rel
 	if err := x.put(ctx, f); err != nil {

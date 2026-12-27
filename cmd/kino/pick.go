@@ -29,9 +29,8 @@ type fileSearch interface {
 
 // fileShelf tells what the library holds. The catalog implements it.
 type fileShelf interface {
-	DocPublished(ctx context.Context, docID int64) (bool, error)
-	CopiedFile(ctx context.Context, name string, size int64) (bool, error)
-	KeepDoc(ctx context.Context, docID int64) error
+	HoldsFile(ctx context.Context, docID int64, name string, size int64) (bool, error)
+	PickDoc(ctx context.Context, docID int64, tmdb int, folder string) error
 }
 
 // picker lets a person pick another file of a film from what is on Telegram, when the one in the
@@ -40,6 +39,8 @@ type picker struct {
 	titles *tmdb.Client // nil without a TMDB key
 	cat    fileShelf
 	search fileSearch // set once the search has started
+	// folder is where the library keeps a film, so a picked file is put beside it.
+	folder func(ctx context.Context, tmdb int) (string, error)
 	log    *slog.Logger
 
 	mu sync.Mutex
@@ -135,10 +136,7 @@ func falseFirst(a, b bool) int {
 }
 
 func (p *picker) view(ctx context.Context, hit tguser.SearchHit) (pickView, error) {
-	have, err := p.cat.DocPublished(ctx, hit.DocID)
-	if err == nil && !have && hit.Name != "" {
-		have, err = p.cat.CopiedFile(ctx, hit.Name, hit.Size)
-	}
+	have, err := p.cat.HoldsFile(ctx, hit.DocID, hit.Name, hit.Size)
 	if err != nil {
 		return pickView{}, err
 	}
@@ -160,26 +158,48 @@ func (p *picker) handleTake(w http.ResponseWriter, r *http.Request) {
 		pickFail(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	p.mu.Lock()
-	hit, ok := p.listed[id][body.ID]
-	p.mu.Unlock()
+	hit, ok := p.claim(id, body.ID)
 	if !ok {
 		pickFail(w, http.StatusNotFound, "this file is not listed any more, search again")
 		return
 	}
-	// A picked file stays, whatever sizes and countries the library keeps.
-	if err := p.cat.KeepDoc(r.Context(), hit.DocID); err != nil {
-		pickFail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
 	// The copy goes on when the app stops waiting, so it is not half done.
-	if err := p.search.Take(tguser.Prioritise(context.WithoutCancel(r.Context())), hit); err != nil {
+	if err := p.take(context.WithoutCancel(r.Context()), id, hit); err != nil {
+		p.release(id, body.ID, hit)
 		p.log.Warn("cannot copy a picked file", "tmdb", id, "err", err)
 		pickFail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	p.log.Info("copied a file a person picked", "tmdb", id, "channel", hit.ChannelID)
 	pickAnswer(w, map[string]bool{"ok": true})
+}
+
+// claim takes a listed file out of the listing, so two requests do not copy it twice.
+func (p *picker) claim(id int, key string) (tguser.SearchHit, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	hit, ok := p.listed[id][key]
+	delete(p.listed[id], key)
+	return hit, ok
+}
+
+// release puts back a file that could not be copied, so it can be tried again.
+func (p *picker) release(id int, key string, hit tguser.SearchHit) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.listed[id][key] = hit
+}
+
+// take notes which film the file is, before the library sees it, and copies it.
+func (p *picker) take(ctx context.Context, id int, hit tguser.SearchHit) error {
+	folder, err := p.folder(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := p.cat.PickDoc(ctx, hit.DocID, id, folder); err != nil {
+		return err
+	}
+	return p.search.Take(tguser.Prioritise(ctx), hit)
 }
 
 func pickAnswer(w http.ResponseWriter, body any) {

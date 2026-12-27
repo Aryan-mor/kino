@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -230,5 +231,31 @@ func TestExcludedTitlesAreListedAndRemovedOnRequest(t *testing.T) {
 	}
 	if !slices.Equal(ids, []int{3, 4, 5, 6, 7}) {
 		t.Errorf("library holds %v", ids)
+	}
+}
+
+func TestAPickedFileJoinsTheFilmThatIsThere(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.src.video(1, "Heat.1995.480p.mkv", "")
+	r.src.video(2, "Heat.Remastered.1996.1080p.mkv", "")
+	old, err := r.idx.Add(ctx, *r.src.msgs[1].File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := path.Base(path.Dir(old.RelPath))
+	if err := r.cat.PickDoc(ctx, r.src.msgs[2].File.DocID, 949, folder); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.idx.Add(ctx, *r.src.msgs[2].File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path.Dir(got.RelPath) != path.Dir(old.RelPath) || got.RelPath == old.RelPath || !r.exists(got.RelPath) {
+		t.Fatalf("%q is not beside %q", got.RelPath, old.RelPath)
+	}
+	held, err := r.cat.HoldsFile(ctx, got.DocID, "", 0)
+	if err != nil || !held {
+		t.Fatalf("held %v, %v", held, err)
 	}
 }

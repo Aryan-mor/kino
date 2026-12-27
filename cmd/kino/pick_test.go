@@ -23,14 +23,21 @@ func (p *pickedFiles) Take(_ context.Context, hit tguser.SearchHit) error {
 	return nil
 }
 
-type keptFiles struct{ fileShelf }
+type pickedDocs struct {
+	fileShelf
+	folders []string
+}
 
-func (keptFiles) KeepDoc(context.Context, int64) error { return nil }
+func (p *pickedDocs) PickDoc(_ context.Context, _ int64, _ int, folder string) error {
+	p.folders = append(p.folders, folder)
+	return nil
+}
 
 func TestOnlyAListedFileIsCopied(t *testing.T) {
-	search := &pickedFiles{}
+	search, shelf := &pickedFiles{}, &pickedDocs{}
 	picks := &picker{
-		cat: keptFiles{}, search: search, log: slog.New(slog.DiscardHandler),
+		cat: shelf, search: search, log: slog.New(slog.DiscardHandler),
+		folder: func(context.Context, int) (string, error) { return "Heat (1995) [tmdbid-949]", nil },
 		listed: map[int]map[string]tguser.SearchHit{7: {"1-2": {ChannelID: 1, MessageID: 2}}},
 	}
 	mux := http.NewServeMux()
@@ -48,5 +55,11 @@ func TestOnlyAListedFileIsCopied(t *testing.T) {
 	}
 	if code := take("/panel/movies/7/take", "1-2"); code != http.StatusOK || len(search.taken) != 1 || search.taken[0] != 2 {
 		t.Fatalf("code %d, taken %v", code, search.taken)
+	}
+	if code := take("/panel/movies/7/take", "1-2"); code != http.StatusNotFound || len(search.taken) != 1 {
+		t.Fatalf("the same file was copied again: %d, %v", code, search.taken)
+	}
+	if len(shelf.folders) != 1 || shelf.folders[0] != "Heat (1995) [tmdbid-949]" {
+		t.Fatalf("folders %v", shelf.folders)
 	}
 }
