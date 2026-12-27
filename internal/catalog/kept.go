@@ -26,6 +26,11 @@ func (c *Catalog) PickDoc(ctx context.Context, docID int64, tmdb int, folder str
 	if err := c.KeepDoc(ctx, docID); err != nil {
 		return err
 	}
+	// A file that was removed can be picked again: its past in the inbox must not call it a duplicate.
+	if _, err := c.db.ExecContext(ctx, `UPDATE inbox_files SET doc_id=0 WHERE doc_id=?1 AND state IN ('ready','duplicate')
+		AND NOT EXISTS(SELECT 1 FROM files WHERE doc_id=?1)`, docID); err != nil {
+		return err
+	}
 	_, err := c.db.ExecContext(ctx, `INSERT INTO picked_docs(doc_id, tmdb_id, folder) VALUES(?,?,?)
 		ON CONFLICT(doc_id) DO UPDATE SET tmdb_id=excluded.tmdb_id, folder=excluded.folder`, docID, tmdb, folder)
 	return err

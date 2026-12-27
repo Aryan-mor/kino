@@ -259,3 +259,30 @@ func TestAPickedFileJoinsTheFilmThatIsThere(t *testing.T) {
 		t.Fatalf("held %v, %v", held, err)
 	}
 }
+
+func TestAPickedFileWithAnUnclearNameStays(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.src.video(1, "clip.mkv", "")
+	doc := r.src.msgs[1].File.DocID
+	// It was published and removed before, which must not make it a duplicate now.
+	if err := r.cat.SetInbox(ctx, 9, "ready", 8, doc); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.cat.PickDoc(ctx, doc, 949, ""); err != nil {
+		t.Fatal(err)
+	}
+	if known, err := r.cat.DocPublished(ctx, doc); err != nil || known {
+		t.Fatalf("still published: %v, %v", known, err)
+	}
+	got, err := r.idx.Add(ctx, *r.src.msgs[1].File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.idx.Identify(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !r.exists(got.RelPath) {
+		t.Fatal("the picked file was removed")
+	}
+}

@@ -756,6 +756,12 @@ func (x *Indexer) Identify(ctx context.Context) ([]media.File, error) {
 		if strings.HasPrefix(f.RelPath, "Music/") || strings.HasPrefix(f.RelPath, "Home/") || p.Matchable() || p.Episode || x.lib.HasTMDBSidecar(f.RelPath) {
 			continue
 		}
+		// A person said which film a picked file is, though its name does not.
+		if picked, _, err := x.cat.PickedDoc(ctx, f.DocID); err != nil {
+			return changed, err
+		} else if picked > 0 {
+			continue
+		}
 		if x.ident != nil {
 			id, ok, err := x.identify(ctx, p)
 			if err != nil {
