@@ -24,7 +24,11 @@ func startChannelIndex(ctx context.Context, cfg config.Config, cat *catalog.Cata
 	}
 	idx := &chanindex.Client{Bot: cfg.ChannelIndexBot, TG: indexTalk(pool, users, log)}
 	go watchChannelIndex(ctx, cat, idx, log)
-	go autoAddChannels(ctx, cat, sources, news, users, idx, log)
+	var announced <-chan []chanindex.Announced
+	if pool != nil {
+		announced = watchChannels(ctx, cfg.ChannelIndexBot, cat, pool, sources, news, log)
+	}
+	go autoAddChannels(ctx, cat, sources, news, users, idx, announced, log)
 	go introduceChannels(ctx, cat, idx, log)
 	log.Info("channel index on", "bot", "@"+cfg.ChannelIndexBot)
 	return idx

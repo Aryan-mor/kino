@@ -399,7 +399,7 @@
   "On the computer where the service runs, open this app, then Settings, Addresses. It shows the address and copies the code.": "Öffne auf dem Computer, auf dem der Dienst läuft, diese App und dann „Einstellungen“, „Adressen“. Dort steht die Adresse, und der Code lässt sich kopieren.",
   "On the way": "Unterwegs",
   "On. The first check starts now.": "An. Die erste Prüfung beginnt jetzt.",
-  "Once a day one page is asked from the channel index. A channel is added when a recent post looks useful. The signed-in account only opens the channel to check.": "Einmal am Tag wird eine Seite aus dem Kanalverzeichnis abgefragt. Ein Kanal kommt dazu, wenn ein neuer Beitrag nützlich aussieht. Das angemeldete Konto öffnet den Kanal nur zum Prüfen.",
+  "Once a day one page is asked from the channel index, and a new channel the index announces is checked as it comes. A channel is added when a recent post looks useful. The signed-in account only opens the channel to check.": "Einmal am Tag wird eine Seite aus dem Kanalverzeichnis abgefragt, und ein neuer Kanal, den das Verzeichnis meldet, wird gleich geprüft. Ein Kanal kommt dazu, wenn ein neuer Beitrag nützlich aussieht. Das angemeldete Konto öffnet den Kanal nur zum Prüfen.",
   "One folder for the cache, the database and the library. Pick a drive with enough free space.": "Ein Ordner für den Cache, die Datenbank und die Bibliothek. Wähle ein Laufwerk mit genug freiem Platz.",
   "One step is left: this account needs its own bots. They replace the ones in use now. Do not sign out the other account before this is done.": "Ein Schritt fehlt noch: Dieses Konto braucht eigene Bots. Sie ersetzen die jetzigen. Melde das andere Konto nicht vorher ab.",
   "One token per line": "Ein Token pro Zeile",

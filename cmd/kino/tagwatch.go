@@ -23,7 +23,7 @@ func watchTags(ctx context.Context, cfg config.Config, cat *catalog.Catalog, poo
 		return
 	}
 	announced := make(chan tgsearch.Query, announcedRoom)
-	watcher := &hashindex.Watcher{
+	keeper := (&hashindex.Watcher{
 		Index: cfg.HashtagIndexBot, Bots: pool, State: cat, Log: log,
 		Wanted: asked.followed, Skip: ownMirror(cat),
 		Announced: func(t hashindex.Title) {
@@ -32,10 +32,10 @@ func watchTags(ctx context.Context, cfg config.Config, cat *catalog.Catalog, poo
 			default:
 			}
 		},
-	}
+	}).Keeper()
 	search.Announced = announced
-	watcher.Listen(ctx)
-	go watcher.Run(ctx)
+	keeper.Listen(ctx)
+	go keeper.Run(ctx)
 }
 
 // followed lists the requested titles a new file may still be announced for.

@@ -69,7 +69,7 @@ const Switches = ({ view }: { view: SourcesView }) => {
         <Row
           title={t("Add useful channels by themselves")}
           text={t(
-            "Once a day one page is asked from the channel index. A channel is added when a recent post looks useful. The signed-in account only opens the channel to check.",
+            "Once a day one page is asked from the channel index, and a new channel the index announces is checked as it comes. A channel is added when a recent post looks useful. The signed-in account only opens the channel to check.",
           )}
         >
           <Switch
