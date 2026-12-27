@@ -40,6 +40,20 @@ func (k Key) Prefix() string {
 	return fmt.Sprintf("#sub_tm_m_%d_%s", k.TMDB, k.Language)
 }
 
+// Pattern is what to subscribe to at the index to hear of the subtitle, by a person or a machine. A
+// series has one for all its episodes, which would use up the subscriptions one by one. It is empty when
+// Prefix is.
+func (k Key) Pattern() string {
+	prefix := k.Prefix()
+	if prefix == "" {
+		return ""
+	}
+	if k.Episode > 0 {
+		return fmt.Sprintf("#sub_tm_tv_%d_*_%s_*", k.TMDB, k.Language)
+	}
+	return prefix + "_*"
+}
+
 // Tag is the hashtag of the post, or empty when Prefix is.
 func (k Key) Tag() string {
 	tag := k.Prefix()

@@ -848,6 +848,10 @@ the posts the index returns. Set the variable to `off` to stop it.
   subscribes to its hashtag (at most 500, a few a minute) and unsubscribes once it is filled. With
   later seasons on, it subscribes again when such a season airs. When the index announces a file, the title is searched at once; the file is verified like
   any other, and the schedule still searches if an announcement is missed.
+- for every subtitle that a wanted title still lacks, the same bot subscribes to its `#sub_tm_` hashtag, one per film and
+  language and one per series and language. An announced subtitle is looked for at once, and the subscription ends once
+  the video has one. Requested titles and missing subtitles share the 500: the titles come first, and the subtitles keep
+  room for up to 100. This needs the built-in media server and a signed-in account.
 
 Once a day each mirror also gets a small signed list of its files. A Kino that adds the mirror as a direct file
 channel reads it, so it does not page through the whole history and asks only for what it has not copied yet.

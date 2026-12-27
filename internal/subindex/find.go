@@ -1,6 +1,7 @@
 package subindex
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -22,6 +23,8 @@ const (
 	maxFileBytes  = 1 << 20
 	// openFor is the longest opening and downloading the posts of one lookup may take.
 	openFor = 90 * time.Second
+	// busyWait is how long a busy account is given before the posts are asked for again.
+	busyWait = 5 * time.Second
 	// pause leaves the index alone after it failed, so a check never waits on it again and again.
 	pause    = 5 * time.Minute
 	keepFor  = 10 * time.Minute
@@ -53,6 +56,8 @@ type Source struct {
 	Now func() time.Time
 	// OpenFor limits how long the posts are read. Zero means 90 seconds.
 	OpenFor time.Duration
+	// BusyWait is the pause while the account is busy. Zero means 5 seconds.
+	BusyWait time.Duration
 
 	mu sync.Mutex
 	// A failed question stops only the next questions. Posts that fail stop the whole lookup.
@@ -90,7 +95,10 @@ func (s *Source) Lookup(ctx context.Context, m subtitles.Meta, language string, 
 	open, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	hits, err := s.Posts.PostsByLink(open, refs)
-	// A busy account is free again soon.
+	// A busy account is often free again in a moment, and an announced subtitle gets only this look.
+	for errors.Is(err, tguser.ErrNoFreeSession) && sleep(open, cmp.Or(s.BusyWait, busyWait)) {
+		hits, err = s.Posts.PostsByLink(open, refs)
+	}
 	if err != nil && !errors.Is(err, tguser.ErrNoFreeSession) {
 		s.rest(ctx, "cannot open shared subtitles", err)
 	}
@@ -106,6 +114,25 @@ func (s *Source) Lookup(ctx context.Context, m subtitles.Meta, language string, 
 		}
 	}
 	return nil
+}
+
+// Forget drops the answers of the index, because it announced something newer. It returns until when
+// the posts are left alone, which may be past.
+func (s *Source) Forget() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cache, s.indexPausedUntil = nil, time.Time{}
+	return s.postsPausedUntil
+}
+
+// sleep waits, and reports false when ctx ended first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
 }
 
 func (s *Source) resting() bool {
