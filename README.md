@@ -432,7 +432,7 @@ service.
 | Page | Use it to |
 |---|---|
 | Overview | See the library, the bots, the requests and the cache, and connect a player |
-| Requests | Search for a film or series, request it, and follow the search |
+| Requests | Search for a film or series, request it, follow the search, and see what is trending |
 | Channel | Change the library channel |
 | Mirrors | Create a channel, or add one you already have, and choose what is copied there |
 | Shared library | Share the library with another group. Under **Advanced**, [use it with another Telegram account](#another-telegram-account) |

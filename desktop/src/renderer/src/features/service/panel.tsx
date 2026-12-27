@@ -21,6 +21,7 @@ import { LogsPage } from "@/features/logs/logs-page";
 import { MirrorsPage } from "@/features/mirrors/mirrors-page";
 import { OverviewPage } from "@/features/overview/overview-page";
 import { RequestsPage } from "@/features/requests/requests-page";
+import { TrendingPage } from "@/features/requests/trending-page";
 import { RulesPage } from "@/features/rules/rules-page";
 import { settingsScreens } from "@/features/settings/screens";
 import { SharedLibraryPage } from "@/features/shared-library/shared-library-page";
@@ -71,6 +72,7 @@ export const Panel = ({ serviceVersion }: { serviceVersion: string }) => {
           <Route element={<Shell state={state} serviceVersion={serviceVersion} />}>
             <Route index element={<OverviewPage />} />
             <Route path="requests" element={<RequestsPage />} />
+            <Route path="requests/trending/:type" element={<TrendingPage />} />
             <Route path="channel" element={<ChannelPage />} />
             <Route path="mirrors" element={<MirrorsPage />} />
             <Route path="shared-library" element={<SharedLibraryPage />} />

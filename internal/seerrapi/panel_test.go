@@ -67,12 +67,14 @@ func TestPanelDiscover(t *testing.T) {
 	app := r.anonymous()
 	app.do(http.StatusCreated, http.MethodPost, "/panel/requests", `{"mediaType":"movie","tmdbId":27205}`, nil)
 	for query, want := range map[string]string{
-		"":                    "The Matrix:true:false: Some Show:true:true:",
-		"?type=movie":         "The Matrix:true:false: Inception:false:false:pending",
-		"?type=tv":            "Some Show:true:true: New Show:false:false:",
-		"?query=new":          "Inception:false:false:pending New Show:false:false:",
-		"?query=new&type=tv":  "New Show:false:false:",
-		"?query=new&type=any": "Inception:false:false:pending New Show:false:false:",
+		"":                          "The Matrix:true:false: Some Show:true:true:",
+		"?type=movie":               "The Matrix:true:false: Inception:false:false:pending",
+		"?type=tv":                  "Some Show:true:true: New Show:false:false:",
+		"?query=new":                "Inception:false:false:pending New Show:false:false:",
+		"?query=new&type=tv":        "New Show:false:false:",
+		"?query=new&type=any":       "Inception:false:false:pending New Show:false:false:",
+		"?type=movie&list=trending": "Inception:false:false:pending",
+		"?type=tv&list=trending":    "New Show:false:false:",
 	} {
 		var page struct{ Items []discoverView }
 		app.get("/panel/discover"+query, &page)

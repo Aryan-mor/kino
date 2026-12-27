@@ -46,7 +46,7 @@ const Availability = ({ inLibrary, partial, requestStatus }: Discovered) => {
   );
 };
 
-const RequestButton = ({ item }: { item: Discovered }) => {
+const RequestButton = ({ item, disabled }: { item: Discovered; disabled?: boolean }) => {
   const refresh = useRefreshRequests();
   const { busy, start } = useAction<"request">();
   const { mediaType, tmdbId, title, year, posterPath } = item;
@@ -60,6 +60,7 @@ const RequestButton = ({ item }: { item: Discovered }) => {
       size="sm"
       aria-label={t("Request {{title}}", { title })}
       loading={busy !== null}
+      disabled={disabled}
       onClick={() => {
         start("request", request);
       }}
@@ -82,6 +83,18 @@ const RequestShowButton = ({ item }: { item: Discovered }) => (
   />
 );
 
+/** The button that fits a title. It is off when there is nothing to ask for. */
+const AskButton = ({ item }: { item: Discovered }) => {
+  if (!canRequest(item)) {
+    return <RequestButton item={item} disabled />;
+  }
+  return item.mediaType === "tv" ? (
+    <RequestShowButton item={item} />
+  ) : (
+    <RequestButton item={item} />
+  );
+};
+
 const Result = ({ item }: { item: Discovered }) => (
   <li className="flex gap-3 rounded-lg border bg-background p-3">
     <Poster mediaType={item.mediaType} posterPath={item.posterPath} className="w-16 self-start" />
@@ -96,15 +109,19 @@ const Result = ({ item }: { item: Discovered }) => (
       <p className="line-clamp-2 text-xs text-muted-foreground">{item.overview}</p>
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1 pb-0.5">
         <Availability {...item} />
-        {canRequest(item) &&
-          (item.mediaType === "tv" ? (
-            <RequestShowButton item={item} />
-          ) : (
-            <RequestButton item={item} />
-          ))}
+        <AskButton item={item} />
       </div>
     </div>
   </li>
+);
+
+/** Titles as cards, each with its button to ask for it. */
+export const TitleGrid = ({ items, busy }: { items: Discovered[]; busy?: boolean }) => (
+  <ul className="grid gap-3 md:grid-cols-2" aria-busy={busy}>
+    {items.map((item) => (
+      <Result key={`${item.mediaType}:${item.tmdbId}`} item={item} />
+    ))}
+  </ul>
 );
 
 const Results = ({ search, onPage }: { search: Search; onPage: (page: number) => void }) => {
@@ -123,11 +140,7 @@ const Results = ({ search, onPage }: { search: Search; onPage: (page: number) =>
       {data.items.length === 0 ? (
         <EmptyNote>{t("Nothing found")}</EmptyNote>
       ) : (
-        <ul className="grid gap-3 md:grid-cols-2" aria-busy={isPlaceholderData}>
-          {data.items.map((item) => (
-            <Result key={`${item.mediaType}:${item.tmdbId}`} item={item} />
-          ))}
-        </ul>
+        <TitleGrid items={data.items} busy={isPlaceholderData} />
       )}
       {data.pages > 1 && (
         <Pages page={search.page} pages={data.pages} disabled={isPlaceholderData} onPage={onPage} />

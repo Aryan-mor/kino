@@ -382,7 +382,7 @@ type discoverView struct {
 func (p *Panel) handleDiscover(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	kind := MediaType(q.Get("type"))
-	page, err := p.browse(r.Context(), q.Get("query"), kind, viewOf(r))
+	page, err := p.browse(r.Context(), q.Get("query"), kind, q.Get("list") == "trending", viewOf(r))
 	if err != nil {
 		p.fail(w, err)
 		return
@@ -421,7 +421,7 @@ func (p *Panel) handleDiscover(w http.ResponseWriter, r *http.Request) {
 }
 
 // browse searches for a text. Without one it lists what is popular.
-func (p *Panel) browse(ctx context.Context, text string, kind MediaType, v tmdb.View) (tmdb.Page, error) {
+func (p *Panel) browse(ctx context.Context, text string, kind MediaType, trending bool, v tmdb.View) (tmdb.Page, error) {
 	titles := p.Service.o.Titles
 	if titles == nil {
 		return tmdb.Page{}, ErrNoTMDB
@@ -430,6 +430,10 @@ func (p *Panel) browse(ctx context.Context, text string, kind MediaType, v tmdb.
 	switch {
 	case text != "":
 		list = func(ctx context.Context, v tmdb.View) (tmdb.Page, error) { return titles.Search(ctx, text, v) }
+	case kind == Movie && trending:
+		list = titles.TrendingMovies
+	case kind == TV && trending:
+		list = titles.TrendingTV
 	case kind == Movie:
 		list = titles.DiscoverMovies
 	case kind == TV:

@@ -45,6 +45,8 @@ type Titles interface {
 	DiscoverMovies(ctx context.Context, v tmdb.View) (tmdb.Page, error)
 	DiscoverTV(ctx context.Context, v tmdb.View) (tmdb.Page, error)
 	Trending(ctx context.Context, v tmdb.View) (tmdb.Page, error)
+	TrendingMovies(ctx context.Context, v tmdb.View) (tmdb.Page, error)
+	TrendingTV(ctx context.Context, v tmdb.View) (tmdb.Page, error)
 	Search(ctx context.Context, text string, v tmdb.View) (tmdb.Page, error)
 }
 
