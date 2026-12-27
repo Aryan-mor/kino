@@ -118,6 +118,22 @@ func TestHeldEpisodesLeaveTheHashtagStepItsTurn(t *testing.T) {
 	}
 }
 
+// The next pass must not call a request missing while its file is on the way to the library.
+func TestAHashtagCopyOnItsWayIsNotReportedMissing(t *testing.T) {
+	tg := &seriesTG{chainTG: chainTG{fakeTG: fakeTG{hits: []tguser.SearchHit{
+		{ChannelID: 4, MessageID: 91, Caption: "#tm_tv_1396_1_1_en", Video: true, Size: 30},
+	}}}}
+	now := time.Now()
+	s := seriesService(tg, &now)
+	var last Outcome
+	s.Report = func(_ context.Context, _ Query, o Outcome) { last = o }
+	s.pass(context.Background())
+	s.pass(context.Background())
+	if last != Have || len(tg.got) != 1 {
+		t.Fatalf("outcome %v, copied %v", last, tg.got)
+	}
+}
+
 func TestAFloodWaitBacksOffWithoutUsingATry(t *testing.T) {
 	flood := tgerr.New(420, "FLOOD_WAIT_120")
 	for name, tg := range map[string]*seriesTG{

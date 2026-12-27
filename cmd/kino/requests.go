@@ -61,6 +61,9 @@ func queryOf(r seerrapi.Request) tgsearch.Query {
 
 // search asks for a title to be looked for now. Without a running search it stays pending.
 func (q *requestQueue) search(_ context.Context, r seerrapi.Request) {
+	if !q.ready() {
+		q.log.Warn("a request waits, no Telegram account can search yet", "tmdb", r.TMDB)
+	}
 	select {
 	case q.hurry <- queryOf(r):
 	default:

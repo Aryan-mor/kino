@@ -170,6 +170,25 @@ it("gets removed episodes again and follows a show", async () => {
   expect(service.sentTo("/panel/requests/7/future")).toEqual([{ future: true }]);
 });
 
+it("searches again by hand only for what was not found", async () => {
+  const items = [
+    request(7, "Missing Film", "failed"),
+    request(8, "Busy Film", "searching"),
+    request(9, "Queued Film", "pending"),
+  ];
+  const service = show({
+    [READ_REQUESTS]: () => ({ body: { items } }),
+    [AGAIN_SEVENTH]: () => ({ body: { ok: true } }),
+  });
+
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Search for Missing Film again" }),
+  );
+
+  expect(screen.queryByRole("button", { name: /(Busy|Queued) Film again/ })).toBeNull();
+  expect(service.asked.some(({ path }) => path === "/panel/requests/7/again")).toBe(true);
+});
+
 it("says what is missing without a TMDB key", async () => {
   show({ [READ_REQUESTS]: () => ({ body: { items: [] } }) }, { ...INFO, tmdbConfigured: false });
   expect(await screen.findByText(/TMDB_API_KEY/)).toBeDefined();

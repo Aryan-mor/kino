@@ -141,11 +141,19 @@ func (s *Service) directChannels(ctx context.Context) ([]catalog.Source, error) 
 func (s *Service) takeFile(ctx context.Context, q Query, hits []tguser.SearchHit, copied *int) int {
 	maxTries := s.Limits.withDefaults().MaxCopyTries
 	result := takeNone
+	others, example := 0, ""
+	defer func() {
+		// Without this line a request shows hits and copies nothing, with no reason.
+		if others > 0 && q.Request && s.Log != nil {
+			s.Log.Info("files did not match the title", "tmdb", q.TMDB, "count", others, "example", example)
+		}
+	}()
 	for _, hit := range hits {
 		if hit.NoForward || hit.MessageID == 0 || hit.ChannelID == 0 || hit.ChannelID == s.LibraryChannel {
 			continue
 		}
 		if ok, _ := MatchTitle(q, hit); !ok {
+			others, example = others+1, hit.Name
 			continue
 		}
 		tag := q.Text()

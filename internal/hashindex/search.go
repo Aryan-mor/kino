@@ -49,9 +49,7 @@ func (s *Searcher) SearchHashtag(ctx context.Context, query string) ([]tguser.Se
 		return s.Account.SearchHashtag(ctx, query)
 	}
 	extra, err := s.fromIndex(ctx, query)
-	if err != nil && s.Log != nil {
-		s.Log.Warn("hashtag index search failed", "query", query, "err", err)
-	}
+	s.logAnswer(query, len(extra), err)
 	if len(extra) > 0 {
 		return extra, nil
 	}
@@ -60,6 +58,16 @@ func (s *Searcher) SearchHashtag(ctx context.Context, query string) ([]tguser.Se
 		return hits, searchErr
 	}
 	return hits, nil
+}
+
+func (s *Searcher) logAnswer(query string, posts int, err error) {
+	switch {
+	case s.Log == nil:
+	case err != nil:
+		s.Log.Warn("hashtag index search failed", "query", query, "err", err)
+	default:
+		s.Log.Info("hashtag index answered", "query", query, "posts", posts)
+	}
 }
 
 // SearchChannel searches one direct channel through the signed-in account.

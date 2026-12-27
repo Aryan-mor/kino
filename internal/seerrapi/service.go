@@ -204,10 +204,12 @@ func (s *Service) start(ctx context.Context, r Request) {
 			s.o.Log.Warn("a request is searched without its episodes", "tmdb", r.TMDB, "err", err)
 			now = r
 		}
-		if now.searched() {
-			now.Asked, now.Back = r.Asked, r.Back
-			s.fulfil(ctx, now)
+		if !now.searched() {
+			s.o.Log.Info("nothing of a request can be searched now", "tmdb", r.TMDB, "why", now.Message)
+			return
 		}
+		now.Asked, now.Back = r.Asked, r.Back
+		s.fulfil(ctx, now)
 	}(context.WithoutCancel(ctx))
 }
 
@@ -235,6 +237,7 @@ func (s *Service) Again(ctx context.Context, id int64, userID string) (Request, 
 		return Request{}, ErrNotFound
 	}
 	r := requests[i]
+	s.o.Log.Info("a request is searched again by hand", "tmdb", r.TMDB, "title", r.Title)
 	return s.Create(ctx, NewRequest{
 		Type: r.Type, TMDB: r.TMDB, Seasons: numbersOf(r.Seasons), AllSeasons: len(r.Seasons) == 0,
 		Future: &r.Future, Again: true, UserID: userID, Admin: true,

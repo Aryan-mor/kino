@@ -254,6 +254,7 @@ func (s *Service) Run(ctx context.Context) {
 			s.rushRequests(ctx, seen)
 			poll.Reset(requestPoll)
 		case q := <-s.Hurry:
+			s.logWait(q)
 			s.forgetSearch(ctx, q)
 			delete(seen, q.Text())
 			s.rushRequests(ctx, seen)
@@ -267,6 +268,19 @@ func (s *Service) Run(ctx context.Context) {
 			s.onePass(ctx)
 			timer.Reset(s.Every)
 		}
+	}
+}
+
+// logWait says why a request that was just made or asked again is not searched right away.
+func (s *Service) logWait(q Query) {
+	if s.Log == nil {
+		return
+	}
+	switch {
+	case hold.Stopped() || (s.On != nil && !s.On()):
+		s.Log.Warn("a request waits, the search is off or paused", "tmdb", q.TMDB)
+	case s.now().Before(s.backoffTil):
+		s.Log.Warn("a request waits, Telegram asked to slow down", "tmdb", q.TMDB, "until", s.backoffTil.UTC().Format(time.RFC3339))
 	}
 }
 
@@ -520,9 +534,9 @@ func (s *Service) searchOne(ctx context.Context, q Query, searches, copied *int)
 		return outcomeOf(*copied > before, have, stop)
 	}
 	hashtag := func() Outcome {
-		found, stop := s.searchHashtag(ctx, q, searches, copied)
+		found, stop, have := s.searchHashtag(ctx, q, searches, copied)
 		notes = append(notes, stepNote{"hashtag", found, *copied > before})
-		return outcomeOf(*copied > before, false, stop)
+		return outcomeOf(*copied > before, have, stop)
 	}
 	news := func() Outcome {
 		found, stop := s.searchNews(ctx, q, searches, copied)
@@ -584,19 +598,17 @@ func (s *Service) logSteps(ctx context.Context, q Query, notes []stepNote) {
 	}
 }
 
-func (s *Service) searchHashtag(ctx context.Context, q Query, searches, copied *int) (int, bool) {
+func (s *Service) searchHashtag(ctx context.Context, q Query, searches, copied *int) (found int, stop, have bool) {
 	if !s.gap(ctx, searches) {
-		return 0, true
+		return 0, true, false
 	}
 	hits, err := s.TG.SearchHashtag(ctx, q.Text())
 	if err != nil {
 		s.searchFailed(err)
-		return 0, true
+		return 0, true, false
 	}
-	if !s.handle(ctx, q, hits, copied) {
-		return len(hits), true
-	}
-	return len(hits), false
+	have, ok := s.handle(ctx, q, hits, copied)
+	return len(hits), !ok, have
 }
 
 // gap pauses between Telegram searches in one pass. The first search of the pass does not wait.
@@ -639,32 +651,35 @@ func (s *Service) searchFailed(err error) {
 	}
 }
 
-// handle works through the hits of one query. It returns false when the pass should stop.
-func (s *Service) handle(ctx context.Context, q Query, hits []tguser.SearchHit, copied *int) bool {
+// handle works through the hits of one query. have reports a wanted file that was copied and is
+// still on its way, and ok is false when the pass should stop.
+func (s *Service) handle(ctx context.Context, q Query, hits []tguser.SearchHit, copied *int) (have, ok bool) {
 	lim := s.Limits.withDefaults()
 	skip := map[string]bool{}
 	rejected := map[string]bool{}
 	for *copied < 3 {
-		hit, tag, ok := s.choose(ctx, q, hits, skip, rejected)
-		if !ok {
-			return true
+		hit, tag, found := s.choose(ctx, q, hits, skip, rejected)
+		if !found {
+			return have, true
 		}
 		if st, _ := s.seenState(ctx, tag); st == catalog.SeenDone {
 			skip[tag] = true
+			have = have || s.onItsWay(ctx, tag)
 			continue
 		}
 		// A direct channel marks an episode without the language suffix.
 		if st, _ := s.seenState(ctx, naming.BaseTag(tag)); !q.Movie && st == catalog.SeenDone {
 			skip[tag] = true
+			have = have || s.onItsWay(ctx, naming.BaseTag(tag))
 			continue
 		}
 		ready, err := s.TG.InReady(ctx, naming.BaseTag(tag))
 		if err != nil {
 			s.searchFailed(err)
-			return false
+			return have, false
 		}
 		if ready {
-			skip[tag] = true
+			skip[tag], have = true, true
 			s.markSeen(ctx, tag, catalog.SeenDone)
 			continue
 		}
@@ -681,7 +696,7 @@ func (s *Service) handle(ctx context.Context, q Query, hits []tguser.SearchHit, 
 		err = s.TG.Copy(ctx, tguser.SourceRef{ChannelID: hit.ChannelID, AccessHash: hit.AccessHash}, s.withSubtitle(ctx, hit))
 		if err != nil {
 			if s.flooded(err) {
-				return false
+				return have, false
 			}
 			s.warn("copy "+tag, err)
 			s.markSeen(ctx, hitKey(hit), catalog.SeenTried)
@@ -697,7 +712,7 @@ func (s *Service) handle(ctx context.Context, q Query, hits []tguser.SearchHit, 
 			s.Log.Info("copied a file found on Telegram", "tag", tag, "channel", hit.ChannelID)
 		}
 	}
-	return true
+	return have, true
 }
 
 // choose picks the best remaining candidate: signed first, then the more trusted channel and key,

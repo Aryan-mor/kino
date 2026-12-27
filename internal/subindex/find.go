@@ -165,6 +165,7 @@ func (s *Source) query(ctx context.Context, prefix string) []hashindex.Entry {
 		}
 		return nil
 	}
+	s.Log.Info("shared subtitle lookup answered", "query", prefix, "posts", len(entries))
 	if len(s.cache) >= maxCache || s.cache == nil {
 		s.cache = map[string]cached{}
 	}

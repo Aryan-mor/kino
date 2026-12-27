@@ -111,13 +111,12 @@ const Episodes = ({ text }: { text: string }) => (
 );
 
 /** Searches again for what is missing, and for files that were removed. */
-const AgainButton = ({ id, title, status, gone, missing }: MediaRequest) => {
+const AgainButton = ({ id, title, status, gone }: MediaRequest) => {
   const refresh = useRefreshRequests();
   const { busy, start } = useAction<"again">();
   const isOpen = status !== "waiting" && status !== "declined";
   // A search that still runs must not start over, or it copies what it just copied.
-  const failed = status === "failed" && missing.length > 0;
-  if (!isOpen || !(gone || failed)) {
+  if (!isOpen || !(gone || status === "failed")) {
     return null;
   }
   return (
