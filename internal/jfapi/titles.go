@@ -2,6 +2,7 @@ package jfapi
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -46,6 +47,28 @@ func (s *Server) Titles(ctx context.Context) ([]Title, error) {
 		}
 	}
 	return out, nil
+}
+
+// MovieFolder is the folder under Movies of the film with this TMDB id, or "" when the library
+// lacks it.
+func (s *Server) MovieFolder(ctx context.Context, tmdb int) (string, error) {
+	snap, err := s.lib.snapshot(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, view := range snap.views {
+		for _, n := range view.Children {
+			if n.Kind != kindMovie || s.details.tmdbID(n) != tmdb {
+				continue
+			}
+			for _, v := range n.Files {
+				if parts := strings.Split(v.File.RelPath, "/"); len(parts) == 3 && parts[0] == "Movies" {
+					return parts[1], nil
+				}
+			}
+		}
+	}
+	return "", nil
 }
 
 func (s *Server) seasonCounts(series *node) []SeasonCount {

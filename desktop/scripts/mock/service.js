@@ -61,6 +61,7 @@ const answerFor = async (request, { pathname, searchParams }, isFirstStart) => {
       changes[pathname] ??
       users.changeFor(pathname) ??
       requests.decisionFor(pathname) ??
+      requests.filesFor(pathname) ??
       (() => ({ ok: true }));
     const body = change(await readBody(request));
     if (pathname === "/panel/restart" || pathname === "/panel/update") {

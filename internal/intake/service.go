@@ -454,6 +454,14 @@ func (s *Service) deleteOriginals(ctx context.Context) bool {
 // describe builds the signed fields. ok is false when no TMDB id can be found.
 func (s *Service) describe(ctx context.Context, file *media.File) (sign.Meta, bool, error) {
 	p := naming.Parse(file.FileName, file.Caption)
+	// A file a person picked for a film is that film, also when its name does not tell.
+	picked, _, err := s.Cat.PickedDoc(ctx, file.DocID)
+	if err != nil {
+		return sign.Meta{}, false, transient{err}
+	}
+	if picked > 0 {
+		p.TMDBID, p.Episode = picked, false
+	}
 	imdb := ""
 	if p.TMDBID == 0 && p.Title != "" && s.Identify != nil {
 		id, got, ok, err := s.Identify(ctx, p.Title, p.Episode)

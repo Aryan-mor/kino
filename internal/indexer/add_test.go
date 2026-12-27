@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -230,5 +231,63 @@ func TestExcludedTitlesAreListedAndRemovedOnRequest(t *testing.T) {
 	}
 	if !slices.Equal(ids, []int{3, 4, 5, 6, 7}) {
 		t.Errorf("library holds %v", ids)
+	}
+}
+
+func TestAPickedFileJoinsTheFilmThatIsThere(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.src.video(1, "Heat.1995.480p.mkv", "")
+	r.src.video(2, "Heat.Remastered.1996.1080p.mkv", "")
+	old, err := r.idx.Add(ctx, *r.src.msgs[1].File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := path.Base(path.Dir(old.RelPath))
+	if err := r.cat.PickDoc(ctx, r.src.msgs[2].File.DocID, 949, folder); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.idx.Add(ctx, *r.src.msgs[2].File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path.Dir(got.RelPath) != path.Dir(old.RelPath) || got.RelPath == old.RelPath || !r.exists(got.RelPath) {
+		t.Fatalf("%q is not beside %q", got.RelPath, old.RelPath)
+	}
+	held, err := r.cat.HoldsFile(ctx, got.DocID, "", 0)
+	if err != nil || !held {
+		t.Fatalf("held %v, %v", held, err)
+	}
+}
+
+func TestAPickedFileWithAnUnclearNameStays(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.src.video(1, "clip.mkv", "")
+	doc := r.src.msgs[1].File.DocID
+	// It was published and removed before, which must not make it a duplicate now.
+	if err := r.cat.SetInbox(ctx, 9, "ready", 8, doc); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.cat.PickDoc(ctx, doc, 949, ""); err != nil {
+		t.Fatal(err)
+	}
+	if known, err := r.cat.DocPublished(ctx, doc); err != nil || known {
+		t.Fatalf("still published: %v, %v", known, err)
+	}
+	got, err := r.idx.Add(ctx, *r.src.msgs[1].File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.idx.Identify(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// An edited caption is read again, and must not drop it either.
+	r.src.video(1, "clip.mkv", "better sound")
+	if _, err := r.idx.Sync(ctx, FullWindow); err != nil {
+		t.Fatal(err)
+	}
+	if !r.exists(got.RelPath) {
+		t.Fatal("the picked file was removed")
 	}
 }

@@ -373,6 +373,9 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 		asked, requests = own.asked, append(requests, own.panel(cfg, store))
 	}
 	search := startSearch(cfg, envPath, cat, sources, users, tagIndex, news, asked, log)
+	if own != nil {
+		own.picks.search = search
+	}
 	if seerrTarget != nil {
 		key, err := seerr.EnsureAPIKey(filepath.Join(cfg.DataDir, "seerr"))
 		if err != nil {

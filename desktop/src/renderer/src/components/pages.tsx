@@ -8,6 +8,11 @@ interface PagesProps {
   onPage: (page: number) => void;
 }
 
+/** The next page is read from its start, not from where the buttons are. */
+const showTop = (button: Element) => {
+  button.closest('[data-slot="card"]')?.scrollIntoView({ block: "start" });
+};
+
 /** Goes to the page before or after the one that is shown. */
 export const Pages = ({ page, pages, disabled = false, onPage }: PagesProps) => (
   <div className="flex items-center justify-end gap-2">
@@ -15,7 +20,8 @@ export const Pages = ({ page, pages, disabled = false, onPage }: PagesProps) => 
       size="sm"
       variant="outline"
       disabled={disabled || page <= 1}
-      onClick={() => {
+      onClick={(event) => {
+        showTop(event.currentTarget);
         onPage(page - 1);
       }}
     >
@@ -28,7 +34,8 @@ export const Pages = ({ page, pages, disabled = false, onPage }: PagesProps) => 
       size="sm"
       variant="outline"
       disabled={disabled || page >= pages}
-      onClick={() => {
+      onClick={(event) => {
+        showTop(event.currentTarget);
         onPage(page + 1);
       }}
     >

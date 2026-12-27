@@ -16,6 +16,8 @@ const SEASONS = "GET /panel/shows/5/seasons";
 const AGAIN_SEVENTH = "POST /panel/requests/7/again";
 const FUTURE_SEVENTH = "POST /panel/requests/7/future";
 const SET_APPROVAL = "POST /panel/requests/approval";
+const FILES_OF_SIXTH = "POST /panel/movies/6/files";
+const TAKE_FOR_SIXTH = "POST /panel/movies/6/take";
 
 const INFO = {
   standalone: true,
@@ -58,6 +60,10 @@ const show = (answers: Parameters<typeof fakeService>[0], info: object = INFO) =
 };
 
 beforeEach(fakeResizeObserver);
+// jsdom has no layout, so it cannot scroll.
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+});
 
 afterEach(() => {
   cleanup();
@@ -132,12 +138,35 @@ it("searches for a title and requests it with the keys the service reads", async
   await userEvent.click(await screen.findByRole("button", { name: "Request New Film" }));
 
   expect(service.sentTo("/panel/requests")).toEqual([found]);
-  const ownedButton = screen.getByRole("button", { name: "Request Owned Film" });
-  expect(ownedButton.hasAttribute("disabled")).toBe(true);
+  // A film in the library is not requested again, it is offered another file.
+  expect(screen.queryByRole("button", { name: "Request Owned Film" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Find another file of Owned Film" })).toBeDefined();
   const searches = service.asked.filter(
     ({ path }) => path.startsWith("/panel/discover") && !isTrending(path),
   );
   expect(searches[0]?.path).toBe("/panel/discover?query=new+%26+%231&type=all&page=1");
+});
+
+it("adds the picked file of a film that is in the library", async () => {
+  const owned = { mediaType: "movie", tmdbId: 6, title: "Owned Film", inLibrary: true };
+  const file = (id: string, name: string, more: object = {}) => ({ id, name, size: 1e9, ...more });
+  const service = show({
+    [READ_REQUESTS]: () => ({ body: { items: [] } }),
+    [DISCOVER]: searched([owned]),
+    [FILES_OF_SIXTH]: () => ({
+      body: { items: [file("1-2", "better.mkv"), file("1-3", "held.mkv", { have: true })] },
+    }),
+    [TAKE_FOR_SIXTH]: () => ({ body: { ok: true } }),
+  });
+
+  await userEvent.type(await screen.findByLabelText("Search for a film or series"), "owned");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Find another file of Owned Film" }),
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Add better.mkv" }));
+
+  expect(screen.queryByRole("button", { name: "Add held.mkv" })).toBeNull();
+  expect(service.sentTo("/panel/movies/6/take")).toEqual([{ id: "1-2" }]);
 });
 
 it("lists what is trending, films before series", async () => {
