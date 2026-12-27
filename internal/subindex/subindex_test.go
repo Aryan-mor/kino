@@ -306,17 +306,37 @@ func TestAForgottenAnswerIsAskedAgain(t *testing.T) {
 	if find() != nil {
 		t.Fatal("the answer was not remembered")
 	}
-	source.Forget()
+	source.Announce(nil)
 	if find() == nil {
 		t.Error("the announced subtitle was not found")
 	}
 }
 
-func TestLookupWaitsForABusyAccount(t *testing.T) {
+func TestOnlyAnAnnouncedLookupWaitsForABusyAccount(t *testing.T) {
 	index := &fakeIndex{entries: []hashindex.Entry{{Channel: "subs", Message: 1, Tag: "#sub_tm_m_603_de_s9"}}}
 	posts := &fakePosts{captions: map[int]string{1: "#sub_tm_m_603_de_s9"}, files: map[int]string{1: german()}, busy: 2}
 	source := &Source{Index: index, Posts: posts, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), BusyWait: time.Millisecond}
-	if source.Lookup(context.Background(), subtitles.Meta{TMDB: 603, Size: 9}, "de", false, 90*60) == nil {
+	find := func() *subtitles.SubFile {
+		return source.Lookup(context.Background(), subtitles.Meta{TMDB: 603, Size: 9}, "de", false, 90*60)
+	}
+	if find() != nil || posts.busy != 1 {
+		t.Fatalf("an ordinary lookup waited, %d left", posts.busy)
+	}
+	posts.busy = 2
+	source.Announce([]string{"#sub_tm_m_603_de"})
+	if find() == nil {
 		t.Error("the busy account was not asked again")
+	}
+}
+
+func TestAnAnnouncementKeepsThePauseOfTheIndex(t *testing.T) {
+	now := time.Now()
+	source := &Source{
+		Index: &fakeIndex{err: errors.New("slow down")}, Posts: &fakePosts{}, Now: func() time.Time { return now },
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	source.Lookup(context.Background(), subtitles.Meta{TMDB: 603}, "de", false, 0)
+	if got := source.Announce(nil); !got.Equal(now.Add(pause)) {
+		t.Errorf("asked again at %v, not after the pause", got)
 	}
 }

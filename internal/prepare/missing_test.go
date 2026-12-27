@@ -10,8 +10,8 @@ import (
 )
 
 type shared struct {
-	file      *subtitles.SubFile
-	forgotten int
+	file *subtitles.SubFile
+	told int
 }
 
 func (s *shared) Lookup(_ context.Context, _ subtitles.Meta, _ string, machine bool, _ int) *subtitles.SubFile {
@@ -21,8 +21,8 @@ func (s *shared) Lookup(_ context.Context, _ subtitles.Meta, _ string, machine b
 	return s.file
 }
 
-func (s *shared) Forget() time.Time {
-	s.forgotten++
+func (s *shared) Announce([]string) time.Time {
+	s.told++
 	return time.Time{}
 }
 
@@ -81,8 +81,8 @@ func TestAnAnnouncedSubtitleMakesItsFileDue(t *testing.T) {
 	}
 	source.file = &subtitles.SubFile{Ext: ".srt", Text: persianSRT}
 	announce("#sub_tm_m_42_fa_s10")
-	if due() != 1 || source.forgotten != 3 {
-		t.Fatalf("%d due, forgot %d times", due(), source.forgotten)
+	if due() != 1 || source.told != 3 {
+		t.Fatalf("%d due, told %d times", due(), source.told)
 	}
 	if err := w.Retry(t.Context()); err != nil {
 		t.Fatal(err)

@@ -64,6 +64,8 @@ type Source struct {
 	indexPausedUntil time.Time
 	postsPausedUntil time.Time
 	cache            map[string]cached
+	// awaited are the announced subtitles, whose next lookup waits for a busy account.
+	awaited map[string]bool
 }
 
 type cached struct {
@@ -95,8 +97,10 @@ func (s *Source) Lookup(ctx context.Context, m subtitles.Meta, language string, 
 	open, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	hits, err := s.Posts.PostsByLink(open, refs)
-	// A busy account is often free again in a moment, and an announced subtitle gets only this look.
-	for errors.Is(err, tguser.ErrNoFreeSession) && sleep(open, cmp.Or(s.BusyWait, busyWait)) {
+	// An announced subtitle gets only this look, so a busy account is waited for. An ordinary check goes
+	// on to the other sources at once.
+	wait := s.take(prefix)
+	for wait && errors.Is(err, tguser.ErrNoFreeSession) && sleep(open, cmp.Or(s.BusyWait, busyWait)) {
 		hits, err = s.Posts.PostsByLink(open, refs)
 	}
 	if err != nil && !errors.Is(err, tguser.ErrNoFreeSession) {
@@ -116,13 +120,31 @@ func (s *Source) Lookup(ctx context.Context, m subtitles.Meta, language string, 
 	return nil
 }
 
-// Forget drops the answers of the index, because it announced something newer. It returns until when
-// the posts are left alone, which may be past.
-func (s *Source) Forget() time.Time {
+// Announce drops the answers of the index, because it announced something newer under these prefixes.
+// It returns when both the index and the posts are asked again, which may be past.
+func (s *Source) Announce(prefixes []string) time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.cache, s.indexPausedUntil = nil, time.Time{}
+	s.cache = nil
+	if s.awaited == nil {
+		s.awaited = map[string]bool{}
+	}
+	for _, p := range prefixes {
+		s.awaited[p] = true
+	}
+	if s.indexPausedUntil.After(s.postsPausedUntil) {
+		return s.indexPausedUntil
+	}
 	return s.postsPausedUntil
+}
+
+// take reports, once, that a subtitle was announced under the prefix.
+func (s *Source) take(prefix string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	announced := s.awaited[prefix]
+	delete(s.awaited, prefix)
+	return announced
 }
 
 // sleep waits, and reports false when ctx ended first.

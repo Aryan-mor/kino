@@ -2,6 +2,8 @@ package prepare
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/Aryan-mor/kino/internal/media"
@@ -35,7 +37,7 @@ func (w *Worker) SubtitlesAnnounced(ctx context.Context, tags []string) error {
 	if len(byPerson) == 0 {
 		return nil
 	}
-	at := w.forgetShared()
+	at := w.announceShared(slices.Collect(maps.Keys(byPerson)))
 	return w.eachMissing(ctx, func(f media.File, m subtitles.Meta, key subindex.Key) error {
 		person, ok := byPerson[key.Prefix()]
 		if !ok || !person && m.NoTranslation {
@@ -46,13 +48,12 @@ func (w *Worker) SubtitlesAnnounced(ctx context.Context, tags []string) error {
 	})
 }
 
-// forgetShared drops what was answered about shared subtitles before the announcement, and returns
-// when they can be read again.
-func (w *Worker) forgetShared() time.Time {
+// announceShared tells the shared subtitles of the announcement, and returns when they can be read again.
+func (w *Worker) announceShared(prefixes []string) time.Time {
 	at := time.Now()
 	for _, r := range w.Resolvers {
-		if source, ok := r.Shared.(interface{ Forget() time.Time }); ok {
-			if resumes := source.Forget(); resumes.After(at) {
+		if source, ok := r.Shared.(interface{ Announce([]string) time.Time }); ok {
+			if resumes := source.Announce(prefixes); resumes.After(at) {
 				at = resumes
 			}
 		}
