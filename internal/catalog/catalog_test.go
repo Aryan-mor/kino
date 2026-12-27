@@ -10,7 +10,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/media"
 )
 
-func TestSwitchSubtitleLanguage(t *testing.T) {
+func TestSwitchSubtitleLanguages(t *testing.T) {
 	ctx := context.Background()
 	c, err := Open(filepath.Join(t.TempDir(), "c.db"))
 	if err != nil {
@@ -32,13 +32,19 @@ func TestSwitchSubtitleLanguage(t *testing.T) {
 	}
 
 	// A first setting keeps the work done before the setting existed.
-	if changed, err := c.SwitchSubtitleLanguage(ctx, "fa"); err != nil || changed || outcome() != "online" {
+	if changed, err := c.SwitchSubtitleLanguages(ctx, "fa"); err != nil || changed || outcome() != "online" {
 		t.Fatalf("first: %v, %v, %q", changed, err, outcome())
 	}
-	if changed, err := c.SwitchSubtitleLanguage(ctx, "fa"); err != nil || changed {
+	if changed, err := c.SwitchSubtitleLanguages(ctx, "fa"); err != nil || changed {
 		t.Fatalf("same: %v, %v", changed, err)
 	}
-	if changed, err := c.SwitchSubtitleLanguage(ctx, "de"); err != nil || !changed || outcome() != "" {
+	if changed, err := c.SwitchSubtitleLanguages(ctx, "fa", "de"); err != nil || !changed || outcome() != "" {
+		t.Errorf("a second language: changed=%v err=%v outcome=%q", changed, err, outcome())
+	}
+	if changed, err := c.SwitchSubtitleLanguages(ctx, "de", "fa"); err != nil || changed {
+		t.Errorf("another order: changed=%v err=%v", changed, err)
+	}
+	if changed, err := c.SwitchSubtitleLanguages(ctx, "de"); err != nil || !changed || outcome() != "" {
 		t.Fatalf("changed: %v, %v, %q", changed, err, outcome())
 	}
 }

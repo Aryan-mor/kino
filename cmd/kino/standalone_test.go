@@ -33,7 +33,7 @@ func TestStandaloneServesTheLibraryWithoutJellyfin(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{
 		APIID: 1, APIHash: "hash", ChannelID: 5, BotTokens: []string{"111:abc"}, BotConcurrency: 1,
-		DataDir: dir, LibraryDir: filepath.Join(dir, "library"), AdminUser: "admin", SubtitleLanguage: "en",
+		DataDir: dir, LibraryDir: filepath.Join(dir, "library"), AdminUser: "admin", SubtitleLanguage: "en", SubtitleLanguages: []string{"en", "fa"},
 	}
 	cat, err := catalog.Open(filepath.Join(dir, "catalog.db"))
 	if err != nil {
@@ -60,6 +60,7 @@ func TestStandaloneServesTheLibraryWithoutJellyfin(t *testing.T) {
 	cfg.LibraryDirs = []string{filepath.Join(dir, "films")}
 	const inside = "the bytes of the film"
 	if err := errors.Join(os.Mkdir(cfg.LibraryDirs[0], 0o755), os.WriteFile(filepath.Join(cfg.LibraryDirs[0], "The Matrix (1999) 1080p.mkv"), []byte(inside), 0o600),
+		os.WriteFile(filepath.Join(cfg.LibraryDirs[0], "The Matrix (1999) 1080p.fa.srt"), []byte("1\n00:00:01,000 --> 00:00:02,000\nسلام\n"), 0o600),
 		os.WriteFile(filepath.Join(cfg.LibraryDirs[0], "VID_20240102_030405.mp4"), []byte("holiday"), 0o600)); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +149,36 @@ func TestStandaloneServesTheLibraryWithoutJellyfin(t *testing.T) {
 		if err != nil || string(got) != want {
 			t.Errorf("%s: %d %q, the library holds %v", name, res.StatusCode, got, found)
 		}
+	}
+
+	// The subtitle beside a video on this computer is offered with it, and is on at first.
+	var play struct {
+		MediaSources []struct {
+			DefaultSubtitleStreamIndex int
+			MediaStreams               []struct {
+				Index                 int
+				Language, DeliveryURL string
+			}
+		}
+	}
+	res, err = http.Get(srv.URL + "/Items/" + found["The Matrix"] + "/PlaybackInfo?api_key=" + session.AccessToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readJSON(t, res, &play)
+	streams := play.MediaSources[0].MediaStreams
+	beside := streams[len(streams)-1]
+	if beside.Language != "fas" || play.MediaSources[0].DefaultSubtitleStreamIndex != beside.Index {
+		t.Fatalf("the player is offered %+v", play)
+	}
+	res, err = http.Get(srv.URL + beside.DeliveryURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if err != nil || res.StatusCode != http.StatusOK || !strings.Contains(string(text), "سلام") {
+		t.Errorf("the subtitle is %d %q %v", res.StatusCode, text, err)
 	}
 
 	// A favorite is spared by the country rule, as a request is.

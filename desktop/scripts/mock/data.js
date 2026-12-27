@@ -162,6 +162,7 @@ export const state = {
   language: "en,de",
   ui_language: "en",
   subdl_set: true,
+  opensubtitles_set: false,
   gemini_set: false,
   telegram_search: true,
   auto_update: false,
@@ -218,7 +219,14 @@ export const state = {
     daily_gb: 100,
     hours: "",
   },
-  forum: { group: true, delete_originals: false, fingerprint: "a1b2 c3d4 e5f6", trusted },
+  subtitle_channel: { available: true },
+  forum: {
+    group: true,
+    delete_originals: false,
+    share_subtitles: false,
+    fingerprint: "a1b2 c3d4 e5f6",
+    trusted,
+  },
   telegram: { sessions: accounts },
 };
 
@@ -554,6 +562,9 @@ export const changes = {
     if (body.subdl !== undefined) {
       state.subdl_set = body.subdl !== "";
     }
+    if (body.opensubtitles !== undefined) {
+      state.opensubtitles_set = body.opensubtitles !== "";
+    }
     if (body.gemini !== undefined) {
       state.gemini_set = body.gemini !== "";
     }
@@ -629,6 +640,20 @@ export const changes = {
       });
       job.result = { link: isPublic === false ? "" : `https://t.me/${name}` };
     }),
+  "/panel/subtitle-channel/create": () =>
+    startJob(["Creating the channel", "Choosing a public name"], () => {
+      state.subtitle_channel = {
+        available: true,
+        title: "Subtitles",
+        username: "sample_subtitles",
+        link: "https://t.me/sample_subtitles",
+      };
+      job.result = { link: "https://t.me/sample_subtitles" };
+    }),
+  "/panel/subtitle-channel/remove": () => {
+    state.subtitle_channel = { available: true };
+    return { ok: true };
+  },
   "/panel/mirrors/visibility": ({ id, public: isPublic }) => {
     const mirror = state.mirrors.find((item) => item.id === id);
     if (mirror) {
@@ -700,6 +725,10 @@ export const changes = {
   "/panel/forum/group": ({ on }) => {
     state.forum.group = on;
     return { message: "", restart: true };
+  },
+  "/panel/forum/subtitles": ({ on }) => {
+    state.forum.share_subtitles = on;
+    return { ok: true };
   },
   "/panel/forum/originals": ({ on }) => {
     state.forum.delete_originals = on;

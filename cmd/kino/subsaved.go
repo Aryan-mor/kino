@@ -14,10 +14,12 @@ import (
 // favoriteTitles returns the TMDB ids of the films and series people marked in the media server.
 type favoriteTitles func(ctx context.Context) (movies, series map[int]bool, err error)
 
-// savedTitles is the media server's favorites and the Seerr watchlist, cached for a short time.
-// A saved series covers every episode of that series.
+// savedTitles is the media server's favorites and the Seerr watchlist, cached for a short time, and
+// what people requested from Kino. A saved series covers every episode of that series.
 type savedTitles struct {
 	favorites favoriteTitles
+	// requested is nil with an external Jellyfin, where requests go to Seerr.
+	requested func(ctx context.Context, tmdb int, series bool) (bool, error)
 	root      string
 	log       *slog.Logger
 
@@ -31,6 +33,16 @@ func (s *savedTitles) allows(ctx context.Context, m subtitles.Meta) bool {
 	if s == nil || m.TMDB <= 0 {
 		return false
 	}
+	series := m.Season > 0 || m.Episode > 0
+	if s.requested != nil {
+		asked, err := s.requested(ctx, m.TMDB, series)
+		if err != nil && s.log != nil {
+			s.log.Warn("cannot read the requests", "err", err)
+		}
+		if asked {
+			return true
+		}
+	}
 	if err := s.refresh(ctx); err != nil {
 		if s.log != nil {
 			s.log.Warn("saved titles", "err", err)
@@ -39,7 +51,7 @@ func (s *savedTitles) allows(ctx context.Context, m subtitles.Meta) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if m.Season > 0 || m.Episode > 0 {
+	if series {
 		return s.series[m.TMDB]
 	}
 	return s.movies[m.TMDB]

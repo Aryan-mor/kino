@@ -131,6 +131,12 @@ func TestBelongs(t *testing.T) {
 		{"other show by name", media.Attachment{FileName: "Dark.S01E02.srt"}, ep, false},
 		{"same movie by name", media.Attachment{FileName: "Heat.1995.srt"}, movie, true},
 		{"unknown video", media.Attachment{FileName: "Heat.1995.srt"}, nil, false},
+		{"remake", media.Attachment{FileName: "Heat.1972.srt"}, movie, false},
+		{"translated caption", media.Attachment{FileName: "Heat.1995.srt"}, &media.File{FileName: movie.FileName, Caption: "مخمصه (1995)"}, true},
+		{"archive of the season", media.Attachment{FileName: "Lost.S01.1080p.zip"}, ep, true},
+		{"archive of the season with a year", media.Attachment{FileName: "Lost.2004.Season.1.zip"}, ep, true},
+		{"archive of another season", media.Attachment{FileName: "Lost.S02.zip"}, ep, false},
+		{"archive of another show", media.Attachment{FileName: "Dark.S01.zip"}, ep, false},
 	}
 	for _, tc := range tests {
 		if got := Belongs(tc.a, 5, tc.video); got != tc.want {
@@ -262,5 +268,16 @@ func TestArchiveIsFoundByTheDocumentIdOfItsVideo(t *testing.T) {
 	}
 	if len(found(1, 4242)) > 0 {
 		t.Fatal("an archive of another video was found")
+	}
+}
+
+func TestOnlyWholeTracksArePosted(t *testing.T) {
+	got := wholeTracks([]Entry{
+		{Ext: "srt", Language: "de", Data: cueText(2)},
+		{Ext: "srt", Language: "en", Data: cueText(900)},
+		{Ext: "sup", Language: "fa", Data: cueText(900)},
+	}, 100*60)
+	if len(got) != 1 || got[0].Language != "en" {
+		t.Errorf("got %+v", got)
 	}
 }

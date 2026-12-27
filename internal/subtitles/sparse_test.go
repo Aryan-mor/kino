@@ -2,9 +2,11 @@ package subtitles
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"io"
 	"strings"
 	"sync"
@@ -84,14 +86,15 @@ func overlaps(a0, a1, b0, b1 int64) bool {
 }
 
 func sampleMKV(t *testing.T) (file []byte, videoAt, videoLen int64) {
-	return buildMKV(t, false)
+	return buildMKV(t, false, nil, []byte("Hello"))
 }
 
 func sampleMKVSeek(t *testing.T) (file []byte, videoAt, videoLen int64) {
-	return buildMKV(t, true)
+	return buildMKV(t, true, nil, []byte("Hello"))
 }
 
-func buildMKV(t *testing.T, withSeek bool) (file []byte, videoAt, videoLen int64) {
+// encodings is the ContentEncodings element of the subtitle track, or nil.
+func buildMKV(t *testing.T, withSeek bool, encodings, line []byte) (file []byte, videoAt, videoLen int64) {
 	t.Helper()
 	ebml := mkEl("1A45DFA3", concat(
 		mkEl("4286", []byte{1}),
@@ -112,11 +115,12 @@ func buildMKV(t *testing.T, withSeek bool) (file []byte, videoAt, videoLen int64
 		mkEl("D7", []byte{2}),
 		mkEl("83", []byte{0x11}),
 		mkEl("86", []byte("S_TEXT/UTF8")),
+		encodings,
 	))
 	tracks := mkEl("1654AE6B", concat(video, sub))
 	payload := bytes.Repeat([]byte{'V'}, 200<<10)
 	videoBlock := mkEl("A3", append([]byte{0x81, 0, 0, 0}, payload...))
-	block := mkEl("A1", append([]byte{0x82, 0x05, 0xDC, 0x00}, []byte("Hello")...))
+	block := mkEl("A1", append([]byte{0x82, 0x05, 0xDC, 0x00}, line...))
 	group := mkEl("A0", concat(block, mkEl("9B", []byte{0x03, 0xE8})))
 	tc := mkEl("E7", []byte{0})
 	clusterBody := concat(tc, videoBlock, group)
@@ -172,6 +176,30 @@ func buildMKV(t *testing.T, withSeek bool) (file []byte, videoAt, videoLen int64
 		t.Fatalf("video payload not at %d", videoAt)
 	}
 	return file, videoAt, videoLen
+}
+
+func TestPackedMatroskaTracks(t *testing.T) {
+	var packed bytes.Buffer
+	w := zlib.NewWriter(&packed)
+	if _, err := w.Write([]byte("Hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	encodings := func(algo byte) []byte {
+		return mkEl("6D80", mkEl("6240", concat(mkEl("5032", []byte{1}), mkEl("5034", mkEl("4254", []byte{algo})))))
+	}
+	want := []ExtractTrack{{Position: 1, Codec: "subrip", Ext: "srt"}}
+	file, _, _ := buildMKV(t, true, encodings(0), packed.Bytes())
+	if out, err := ExtractSparse(t.Context(), bytes.NewReader(file), int64(len(file)), want); err != nil || !strings.Contains(string(out[1]), "Hello") {
+		t.Errorf("zlib gave %q, %v", out[1], err)
+	}
+	// Any other packing is left to ffmpeg.
+	file, _, _ = buildMKV(t, true, encodings(3), []byte("ello"))
+	if _, err := ExtractSparse(t.Context(), bytes.NewReader(file), int64(len(file)), want); !errors.Is(err, ErrSparseUnsupported) {
+		t.Errorf("header stripping gave %v", err)
+	}
 }
 
 func TestMatroskaSeekHeadJumpsPastTheCluster(t *testing.T) {

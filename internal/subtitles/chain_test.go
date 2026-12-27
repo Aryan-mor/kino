@@ -2,6 +2,7 @@ package subtitles
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -106,6 +107,35 @@ func (p onePack) Search(context.Context, string) ([]Pack, error) {
 }
 func (p onePack) Download(context.Context, string) ([]SubFile, error) {
 	return []SubFile{{Name: "Film.2020.srt", Ext: ".srt", Text: p.text}}, nil
+}
+
+func TestAReachedLimitIsNotAnAnswer(t *testing.T) {
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			asked++
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	gemini, subdl := NewGemini("key"), NewSubDL([]string{"key"})
+	gemini.Base, subdl.api = srv.URL, srv.URL
+	english := onePack{"1\n00:00:01,000 --> 00:00:02,000\nHello\n"}
+	r := &Resolver{Language: "de", SubDL: subdl, English: english, Gemini: gemini, Saved: func(context.Context, Meta) bool { return true }}
+	m := Meta{Title: "Film", Year: 2020, TMDB: 1}
+
+	if got, err := r.FindReplacement(t.Context(), m, 0); got != nil || !errors.Is(err, ErrLimited) || asked != 0 {
+		t.Errorf("got %+v, %v after %d translations", got, err, asked)
+	}
+	// A source without a limit still counts.
+	r.Provider = english
+	if got, err := r.FindReplacement(t.Context(), m, 0); err != nil || got == nil {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	r.Provider, r.SubDL = nil, nil
+	if got, err := r.FindReplacement(t.Context(), m, 0); got != nil || !errors.Is(err, ErrLimited) || asked == 0 {
+		t.Errorf("got %+v, %v after %d translations", got, err, asked)
+	}
 }
 
 func TestTranslationCanBeLeftOut(t *testing.T) {

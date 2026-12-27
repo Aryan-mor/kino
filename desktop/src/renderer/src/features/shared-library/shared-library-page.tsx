@@ -60,7 +60,7 @@ const Status = ({ shared }: { shared: SharedLibrary }) => {
 
 const Switches = ({ shared }: { shared: SharedLibrary }) => {
   const act = useSharedLibraryAction();
-  const { busy, start } = useAction<"group" | "originals">();
+  const { busy, start } = useAction<"group" | "originals" | "subtitles">();
   const rows = [
     {
       action: "group",
@@ -71,6 +71,11 @@ const Switches = ({ shared }: { shared: SharedLibrary }) => {
       action: "originals",
       title: t("Delete inbox files after they reach Ready"),
       checked: shared.deleteOriginals,
+    },
+    {
+      action: "subtitles",
+      title: t("Post found and translated subtitles under their videos"),
+      checked: shared.shareSubtitles,
     },
   ] as const;
   return (

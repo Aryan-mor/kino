@@ -20,6 +20,8 @@ type groupHub struct {
 	log  *slog.Logger
 	// enabled is the SIGNED_LIBRARY setting the program started with.
 	enabled bool
+	// share is the SHARE_SUBTITLES setting it started with.
+	share bool
 
 	retry sync.Mutex // one Retry at a time, so the service cannot start twice
 	mu    sync.RWMutex
@@ -123,6 +125,13 @@ func (l lazyForum) Resign(ctx context.Context, f media.File, archiveHash string)
 func (l lazyForum) ArchiveCaption(ctx context.Context, f media.File, archiveHash string, tracks []sign.Track) string {
 	if svc := l.hub.Get(); svc != nil {
 		return svc.ArchiveCaption(ctx, f, archiveHash, tracks)
+	}
+	return ""
+}
+
+func (l lazyForum) SubtitleCaption(ctx context.Context, f media.File, hash string, track sign.Track, machine bool) string {
+	if svc := l.hub.Get(); svc != nil {
+		return svc.SubtitleCaption(ctx, f, hash, track, machine)
 	}
 	return ""
 }

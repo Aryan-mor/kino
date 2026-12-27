@@ -76,23 +76,45 @@ func (b *Backend) Open(_ context.Context, key string, offset, length int64) (io.
 	return section{io.NewSectionReader(f, offset, length), f}, nil
 }
 
+// Beside returns the names of the files in the folder of a file, with that file among them.
+func (b *Backend) Beside(key string) ([]string, error) {
+	root, rel, err := b.root(key)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	dir, err := root.Open(filepath.Dir(filepath.FromSlash(rel)))
+	if err != nil {
+		return nil, notFound(err)
+	}
+	defer dir.Close()
+	return dir.Readdirnames(-1)
+}
+
 type section struct {
 	io.Reader
 	io.Closer
 }
 
-// open opens the folder for each file, because an open folder cannot be renamed or unplugged on Windows.
-func (b *Backend) open(key string) (*os.File, os.FileInfo, error) {
+// root opens the folder for each file, because an open folder cannot be renamed or unplugged on Windows.
+func (b *Backend) root(key string) (root *os.Root, rel string, err error) {
 	id, rel, _ := strings.Cut(key, "/")
 	b.mu.RLock()
 	dir, ok := b.dirs[id]
 	b.mu.RUnlock()
 	if !ok {
-		return nil, nil, storage.ErrNotFound
+		return nil, "", storage.ErrNotFound
 	}
-	root, err := os.OpenRoot(dir)
+	if root, err = os.OpenRoot(dir); err != nil {
+		return nil, "", notFound(err)
+	}
+	return root, rel, nil
+}
+
+func (b *Backend) open(key string) (*os.File, os.FileInfo, error) {
+	root, rel, err := b.root(key)
 	if err != nil {
-		return nil, nil, notFound(err)
+		return nil, nil, err
 	}
 	defer root.Close()
 	f, err := root.Open(filepath.FromSlash(rel))

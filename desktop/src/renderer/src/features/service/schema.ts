@@ -72,9 +72,17 @@ const trustedKeySchema = z.object({
 const sharedLibrarySchema = z.object({
   group: flag,
   deleteOriginals: flag,
+  shareSubtitles: flag,
   fingerprint: text,
   error: text,
   trusted: list(trustedKeySchema),
+});
+
+const subtitleChannelSchema = z.object({
+  available: flag,
+  title: text,
+  username: text,
+  link: text,
 });
 
 const appLoginSchema = z.object({
@@ -96,6 +104,7 @@ export const serviceStateSchema = z.object({
   language: text,
   uiLanguage: text,
   subdlSet: flag,
+  opensubtitlesSet: flag,
   geminiSet: flag,
   telegramSearch: flag,
   autoUpdate: flag,
@@ -110,6 +119,7 @@ export const serviceStateSchema = z.object({
   mirrors: list(mirrorSchema),
   pace: paceSchema.nullish(),
   forum: sharedLibrarySchema.nullish(),
+  subtitleChannel: subtitleChannelSchema.nullish(),
   telegram: z
     .object({ sessions: list(accountSchema) })
     .nullish()

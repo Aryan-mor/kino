@@ -7,7 +7,8 @@ import { flag, text } from "@/lib/service-schema";
 
 const answerSchema = z.object({ message: text, restart: flag });
 
-type SharedLibraryAction = "group" | "originals" | "recheck" | "trust_add" | "trust_remove";
+type SharedLibraryAction =
+  "group" | "originals" | "subtitles" | "recheck" | "trust_add" | "trust_remove";
 
 const doneMessage = ({ message, restart }: z.infer<typeof answerSchema>) => {
   if (message !== "") {

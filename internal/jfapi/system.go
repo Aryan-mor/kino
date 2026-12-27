@@ -83,7 +83,7 @@ func (s *Server) userDTO(u User) map[string]any {
 		"Name": u.Name, "ServerId": s.id, "Id": u.ID, "HasPassword": true, "HasConfiguredPassword": true,
 		"HasConfiguredEasyPassword": false, "EnableAutoLogin": false,
 		"Configuration": map[string]any{
-			"PlayDefaultAudioTrack": true, "SubtitleLanguagePreference": iso3(s.opts.Language), "DisplayMissingEpisodes": false,
+			"PlayDefaultAudioTrack": true, "SubtitleLanguagePreference": iso3(firstOf(s.opts.Languages...)), "DisplayMissingEpisodes": false,
 			"GroupedFolders": []string{}, "SubtitleMode": "Default", "DisplayCollectionsView": false,
 			"EnableLocalPassword": false, "OrderedViews": []string{}, "LatestItemsExcludes": []string{},
 			"MyMediaExcludes": []string{}, "HidePlayedInLatest": false, "RememberAudioSelections": true,

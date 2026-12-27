@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -826,6 +827,30 @@ func TestArchiveCaptionNamesTheVideoAndTheArchive(t *testing.T) {
 	}
 	if len(caption) > sign.CaptionLimit {
 		t.Fatalf("the caption is %d characters", len(caption))
+	}
+}
+
+// A shared subtitle names its video in a signed line. Only one somebody made is found by its language.
+func TestSubtitleCaptionLabelsAMachineTranslation(t *testing.T) {
+	w := newWorld()
+	w.put(film(10, 1000, "The Matrix (1999).mkv", ""))
+	svc := newInstall(t, w, 11, newKey(t))
+	svc.Subtitles = true
+	passes(t, 4, svc)
+	video := *posts(w)[0].File
+	for machine, codec := range map[bool]string{false: "srt", true: "srt.mt"} {
+		caption := svc.SubtitleCaption(t.Context(), video, sign.ArchiveHash([]byte("srt")), sign.Track{Lang: "fa", Codec: "srt"}, machine)
+		subs, ok := sign.ParseSubsCaption(caption)
+		if !ok || !subs.Authentic() || subs.DocID != 1000 || len(subs.Tracks) != 1 || subs.Tracks[0].HasIndex || subs.Tracks[0].Codec != codec {
+			t.Fatalf("machine %v: line %+v in %q", machine, subs, caption)
+		}
+		byLanguage := slices.ContainsFunc(naming.TagsIn(caption), func(tag string) bool {
+			_, _, language := naming.SplitTag(tag)
+			return language == "fa"
+		})
+		if byLanguage == machine || strings.Contains(caption, "Machine translation") != machine {
+			t.Fatalf("machine %v: %q", machine, caption)
+		}
 	}
 }
 

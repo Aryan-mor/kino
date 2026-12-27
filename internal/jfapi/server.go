@@ -49,8 +49,8 @@ type Options struct {
 	ImageDir string
 	// LibraryDir is where the indexer stores photos.
 	LibraryDir string
-	// Language is the preferred subtitle language.
-	Language string
+	// Languages are the subtitle languages, the preferred one first.
+	Languages []string
 	// Events hears of everything that was watched to its end. It may be nil.
 	Events *events.Bus
 	Log    *slog.Logger
@@ -299,22 +299,42 @@ func (s *Server) RefreshMetadata(ctx context.Context) error {
 
 // TitleIDs returns the TMDB and IMDb ids of a file's film, or of its series. Unknown ids are empty.
 func (s *Server) TitleIDs(ctx context.Context, f media.File) (tmdb int, imdb string) {
-	snap, err := s.lib.snapshot(ctx)
-	if err != nil {
-		return 0, ""
-	}
-	n := snap.files[fileKey{f.ChannelID, f.MessageID}]
+	n := s.titleOf(ctx, f)
 	if n == nil {
 		return 0, ""
-	}
-	if series := n.series(); series != nil {
-		n = series
 	}
 	if err := s.details.ensure(ctx, n); err != nil {
 		s.log.Debug("cannot read title details", "err", err)
 	}
 	found := s.facts(n)
 	return found.tmdb, found.imdb
+}
+
+// KnownIDs is TitleIDs without a question to TMDB, for a caller that goes through many files again and
+// again. RefreshMetadata brings the ids that are not known yet.
+func (s *Server) KnownIDs(ctx context.Context, f media.File) (tmdb int, imdb string) {
+	n := s.titleOf(ctx, f)
+	if n == nil {
+		return 0, ""
+	}
+	found := s.facts(n)
+	return found.tmdb, found.imdb
+}
+
+// titleOf returns the film of a file, or the series of an episode. Nil means it is not in the library.
+func (s *Server) titleOf(ctx context.Context, f media.File) *node {
+	snap, err := s.lib.snapshot(ctx)
+	if err != nil {
+		return nil
+	}
+	n := snap.files[fileKey{f.ChannelID, f.MessageID}]
+	if n == nil {
+		return nil
+	}
+	if series := n.series(); series != nil {
+		return series
+	}
+	return n
 }
 
 // Favorites returns the TMDB ids of the films and series any user marked. An episode or a season

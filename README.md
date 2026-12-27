@@ -241,7 +241,7 @@ A new language is a new `<code>.json` file there. The app only offers `en`, `fa`
   Home videos with no match get a `movie.nfo` and the Telegram thumbnail as poster.
 - **Subtitles in any language.** Tracks are detected from the first bytes of each file. Missing
   ones are fetched online. Files you post to the channel are used first.
-  You pick your language with one setting.
+  You pick one or more languages with one setting.
 - **Desktop app.** Add bots, change the channel, see the library, and follow the steps to open
   it from another network. It can also manage a service on another computer.
 - **Videos by bot.** Send a video to one of your bots with its TMDB id, and it is in the library in a
@@ -624,8 +624,9 @@ Every setting is explained inside [.env.example](.env.example). The ones you wil
 | `CACHE_MAX_GB` | Block cache limit (default 4) |
 | `CACHE_EXPIRE_DAYS` | Delete blocks unused for this many days (default 14, 0 keeps them) |
 | `SYNC_INTERVAL_SECONDS` | How often to look for new channel messages (default 60) |
-| `SUBTITLE_LANGUAGE` | Your language code: `en`, `de`, `fr`, `fa`, `ja`, ... Empty turns subtitles off |
+| `SUBTITLE_LANGUAGE` | Your language codes, the preferred one first: `fa` or `fa,en`. Empty turns subtitles off |
 | `SUBTITLES_ONLINE` | Allow fetching from sub-plus.ir |
+| `SHARE_SUBTITLES` | `true` posts found and translated subtitles under their videos in the shared library |
 | `SEERR_MANAGED` | Turn on Seerr. It needs an external Jellyfin, and no Docker |
 | `LOCAL_MEDIA_DIRS` | Folders of local videos you may upload to the channel, separated by `\|` |
 | `LIBRARY_DIRS` | Folders of local videos that are played from this computer and never uploaded, separated by `\|` |
@@ -652,8 +653,14 @@ Movies of one title with different resolutions become versions of a single item.
 
 ## Subtitles
 
-Set `SUBTITLE_LANGUAGE` to your language code. If it is empty, subtitles are not handled.
-Changing it checks every file again.
+Set `SUBTITLE_LANGUAGE` to your language code, or to several with commas between them, the preferred one
+first: `fa,en`. If it is empty, subtitles are not handled. Adding or removing a language checks every file
+again.
+
+Each language is looked for on its own, so a film can get a subtitle in all of them. An app shows the most
+preferred one it can get, and none when the sound is in a language you prefer more. Only the first language
+that is not English is translated into, because each translation uses up some of your Gemini quota. An
+external Jellyfin gets the first language only.
 
 Tracks are identified from the first bytes of each file, without reading the whole file. Then the
 first matching rule decides:
@@ -671,9 +678,41 @@ the title or IMDb id of these videos. That site offers 32 languages (Korean and 
 among them); online subtitles are off for a language it does not list.
 
 Subtitle files you post to the channel are used first. A `.srt`, `.ass` or `.zip` belongs to a
-video when it replies to that video, or when its name gives the same title and episode. With an external
+video when it replies to that video, or when its name gives the same title and episode. The `.zip` of a
+whole season, such as `Show.S01.zip`, serves each of its episodes. With an external
 Jellyfin, post it **before** the video is first probed, because Jellyfin does not notice a later one
 until it restarts.
+
+### Favorites and requests
+
+For a title that is a favorite, or that somebody requested, Kino does more to find a subtitle. It also asks
+OpenSubtitles and SubDL and searches the hashtag of the title on Telegram, when you set those up. If your language is found
+nowhere and you have a Gemini key, an English subtitle is translated: one that came with the video when
+there is one, because its times fit, and otherwise one from the internet. The one that came with the video can be a
+file beside it, a file in the channel or a track inside it.
+
+A video no subtitle was found for is looked at again within a few minutes after you mark or request its title.
+As long as the title is wanted, that is repeated every day in the first 30 days after the video was posted, and
+every week later on. When SubDL, Telegram or Gemini answers that its limit is reached, the repeated search rests for
+an hour. All of this needs `SUBTITLES_ONLINE=true`. An external Jellyfin has no repeated search, and only English subtitles from the
+internet are translated for it.
+
+With the shared library, Kino can post what it found or translated under the video, so nobody else has to look for it.
+It is off until you turn on **Post found and translated subtitles under their videos** on the **Shared library** page, or
+set `SHARE_SUBTITLES=true`. With the built-in media server, players show a translated one as "Machine translation".
+
+Subtitles are also shared between installations, without the shared library. On the **Subtitles** page, **Create channel**
+makes a public channel with your signed-in Telegram account. Every subtitle Kino then finds on a site, translates, or
+takes out of a video (in your languages) is posted there, and its link goes to the hashtag index under a tag such as
+`#sub_tm_m_603_fa`. A machine translation has `_mt` in its tag. Before asking any subtitle site, Kino asks the index:
+a subtitle somebody made wins over a machine one, and one posted for a file of the same size comes first. Looking up
+needs a signed-in account but no channel, and stops with `HASHTAG_INDEX_BOT=off` or `SUBTITLES_ONLINE=false`.
+**Remove** on the card only stops the posting. The channel stays on Telegram.
+
+OpenSubtitles can tell which subtitle was made for exactly your file, so its times fit. It gets a small hash of the
+video, made of its size and its first and last 64 KiB, and the TMDB id of the title. Its key goes on the Subtitles
+page of the app, or in the settings file as `OPENSUBTITLES_API_KEY`. Searching is free. With a key alone the site allows about 5 downloads a day. When those are
+used up, only the videos it has a subtitle for wait until the next day, and the others are searched as usual.
 
 ### Embedded subtitles
 
@@ -697,7 +736,7 @@ also deletes its archive. When Jellyfin runs in Docker or on another machine, se
 ### Rules
 
 With the built-in media server, the **Rules** page of the app decides which files this is done for. There
-are three actions: find a subtitle, translate an English one when none was found for a favorite, and keep
+are three actions: find a subtitle, translate an English one when none was found for a favorite or a request, and keep
 the subtitles inside the video. A rule limits an action to films or series, or to some picture sizes, and
 can leave out languages of the subtitles inside a video.
 
@@ -797,7 +836,8 @@ is a small bot that keeps links to public posts under hashtags. `HASHTAG_INDEX_B
 `tgHashtagIndexBot`. A library bot sends the links and the queries. The signed-in account only opens
 the posts the index returns. Set the variable to `off` to stop it.
 
-- every post this library copies into a **public mirror** is handed to the index with its
+- every subtitle posted to your shared subtitle channel, and every post this library copies into a
+  **public mirror**, is handed to the index with its
   hashtag (a durable queue, 25 links a minute, nothing is sent twice);
 - every title search, from Seerr requests and from trending, asks the index first
   (`#tm_m_<tmdb>`, `#tm_m_<tmdb>_*` or `#tm_tv_<tmdb>_*`, which also cover a language suffix). That
@@ -847,7 +887,10 @@ and it was read back from there. Reading it back needs `ffprobe` or an external 
 Set `LIBRARY_DIRS` or add folders in the app under **Play from this computer**. The videos in them are in your
 library like the ones in the channel, but they stay where they are: nothing is uploaded, and they can be played
 only while this computer is on. Kino looks for changes every ten minutes. It needs the built-in media server.
-Subtitle files beside a video are not read. Tracks inside the video work, and so does the online search.
+
+A subtitle file beside a video is offered with it when it has the same name: `Film.srt`, `Film.fa.srt` or
+`Film.fa.forced.srt` for `Film.mkv`, also as `.ass`, `.ssa` or `.vtt`. Without a language in the name, the text tells
+it. A new file is there the next time you press play. Kino looks online only for languages that no such file has.
 
 Local media, above, is the other way round: it moves videos into your channel.
 
@@ -902,7 +945,8 @@ Windows, `~/.config` on Linux). `kino mcp logout` ends it.
 
 - A video is one Telegram message, so its size is capped by Telegram's upload limit. Files split
   across several messages are not joined.
-- Telegram subtitle files in the channel are not attached to videos yet in every case.
+- A subtitle file in the channel that is not a reply is found by its name alone. If its title is spelled
+  differently from the name of the video, reply to the video with it.
 - Episodes are grouped by the parsed title, year and TMDB id. If those differ between episodes of
   one show, each difference becomes a separate show folder.
 - `PlaybackInfo` exposes the stream URL, including its token, to Jellyfin users and clients, and
@@ -910,11 +954,11 @@ Windows, `~/.config` on Linux). `kino mcp logout` ends it.
   To change it, delete `DATA_DIR/gateway.token` and restart the service.
 - Skip intro does not work for MP4 files, or for MKV files whose chapters only have numbers.
 - There is no transcoding. The app has to be able to play the file.
-- One subtitle language at a time.
+- An external Jellyfin gets subtitles in one language.
 - A subtitle added to an item Jellyfin has already probed appears only after Jellyfin restarts.
 - **Do not edit or touch `.strm` files.** A changed modification time makes Jellyfin delete the
   extracted subtitles of that item until it restarts.
-- Image subtitles such as PGS are extracted the same way, but this has not been tested.
+- Picture subtitles such as PGS are extracted for an external Jellyfin only. An app plays them from the video itself.
 - On Windows the service waits for a sign-in after a reboot, unless you ran `kino autostart` once.
 - Jellyfin reports the size of the `.strm` file, not the video, as the media source size.
 - Bots cannot read channel history, so ids are walked in order. A run of more than 2000 deleted

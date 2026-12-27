@@ -21,6 +21,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/media"
 	"github.com/Aryan-mor/kino/internal/naming"
 	"github.com/Aryan-mor/kino/internal/sign"
+	"github.com/Aryan-mor/kino/internal/subtitles"
 )
 
 // errSkip means the file is not a film or an episode and was not identified, so it stays out of
@@ -305,8 +306,14 @@ func (x *Indexer) Reconcile(ctx context.Context) (int, error) {
 	return len(gone), nil
 }
 
+func isShared(name string) bool {
+	_, ok := subtitles.ParseShared(name)
+	return ok
+}
+
 // reconcileAttachments drops subtitle files deleted from the channel. A video that lost its archive
-// gets a new one. A deleted video's own archive is deleted too, because nothing can use it.
+// gets a new one. A deleted video's own archive and the subtitles Kino posted under it are deleted too,
+// because nothing can use them.
 func (x *Indexer) reconcileAttachments(ctx context.Context, goneVideos []media.File) error {
 	all, err := x.cat.Attachments(ctx)
 	if err != nil || len(all) == 0 {
@@ -345,7 +352,7 @@ func (x *Indexer) reconcileAttachments(ctx context.Context, goneVideos []media.F
 						return err
 					}
 				}
-			case isArchive && removed[a.ReplyTo]:
+			case (isArchive || isShared(a.FileName)) && removed[a.ReplyTo]:
 				orphans = append(orphans, a.MessageID)
 			}
 		}

@@ -29,6 +29,9 @@ var videoExt = map[string]bool{
 	".ts": true, ".m2ts": true, ".wmv": true, ".flv": true, ".mpg": true, ".mpeg": true,
 }
 
+// IsVideo tells by its name that a file is a video.
+func IsVideo(name string) bool { return videoExt[strings.ToLower(filepath.Ext(name))] }
+
 // minTransportStream keeps the short segments of a transcode out of the list. A real recording in
 // the .ts or .m2ts container is far larger than one segment.
 const minTransportStream = 50 << 20
@@ -121,7 +124,7 @@ func Scan(ctx context.Context, roots, exclude []string) ([]File, []Folder) {
 				}
 				return nil
 			}
-			if !d.Type().IsRegular() || !videoExt[strings.ToLower(filepath.Ext(p))] || skipFile(d.Name()) {
+			if !d.Type().IsRegular() || !IsVideo(p) || skipFile(d.Name()) {
 				return nil
 			}
 			info, err := d.Info()

@@ -11,8 +11,9 @@ import { useDraft } from "@/hooks/use-draft";
 import { t } from "@/lib/i18n";
 import { write } from "@/lib/service";
 import { ApiKeyField } from "./api-key-field";
+import { SharedChannel } from "./shared-channel";
 
-type KeyName = "gemini" | "subdl";
+type KeyName = "gemini" | "opensubtitles" | "subdl";
 
 const isTyped = (key: string | null): key is string => key !== null && key.trim() !== "";
 
@@ -27,6 +28,17 @@ const keyFields = () =>
       link: { url: "https://subdl.com/panel/api", text: t("Open the SubDL API page") },
     },
     {
+      name: "opensubtitles",
+      label: t("OpenSubtitles API key"),
+      help: t(
+        "OpenSubtitles is a subtitle site that can tell which subtitle was made for exactly your file. Make a free account, open API consumers in your profile, create one and paste its key here. With a key alone the site allows about 5 downloads a day. Remove the key to skip OpenSubtitles.",
+      ),
+      link: {
+        url: "https://www.opensubtitles.com/en/consumers",
+        text: t("Open the OpenSubtitles API page"),
+      },
+    },
+    {
       name: "gemini",
       label: t("Gemini API key"),
       help: t(
@@ -36,16 +48,16 @@ const keyFields = () =>
     },
   ] as const;
 
-const NO_KEYS: Record<KeyName, string | null> = { subdl: null, gemini: null };
+const NO_KEYS: Record<KeyName, string | null> = { subdl: null, opensubtitles: null, gemini: null };
 
 export const SubtitlesPage = () => {
-  const { language, subdlSet, geminiSet } = useService();
+  const { language, subdlSet, opensubtitlesSet, geminiSet } = useService();
   const refresh = useRefreshState();
   const languages = useDraft(language.split(/[,;\s]+/).filter((code) => code !== ""));
   const [keys, setKeys] = useState(NO_KEYS);
   const { busy, start } = useAction<"remove" | "save">();
-  const saved = { subdl: subdlSet, gemini: geminiSet };
-  const hasNewKey = isTyped(keys.subdl) || isTyped(keys.gemini);
+  const saved = { subdl: subdlSet, opensubtitles: opensubtitlesSet, gemini: geminiSet };
+  const hasNewKey = Object.values(keys).some(isTyped);
 
   const finish = async () => {
     toast(t("Saved. Restart to use it."));
@@ -69,8 +81,7 @@ export const SubtitlesPage = () => {
   const save = async () => {
     await write("/panel/settings", {
       language: languages.value.join(","),
-      ...(isTyped(keys.subdl) && { subdl: keys.subdl }),
-      ...(isTyped(keys.gemini) && { gemini: keys.gemini }),
+      ...Object.fromEntries(Object.entries(keys).filter(([, key]) => isTyped(key))),
     });
     setKeys(NO_KEYS);
     await finish();
@@ -90,7 +101,7 @@ export const SubtitlesPage = () => {
       <Section
         title={t("Keys for saved titles")}
         text={t(
-          "A title marked as a favorite in Kino is searched on Telegram for a subtitle in your language at the same quality, then on SubDL. If neither has it, an English subtitle is translated with your Gemini key. Other titles stay on the usual lookup. Restart to apply a new key.",
+          "A title marked as a favorite or requested in Kino is searched on Telegram for a subtitle in your language at the same quality, then on OpenSubtitles and SubDL. If none has it, an English subtitle is translated with your Gemini key. Other titles stay on the usual lookup. Restart to apply a new key.",
         )}
       >
         {keyFields().map(({ name, label, help, link }) => (
@@ -111,6 +122,7 @@ export const SubtitlesPage = () => {
           />
         ))}
       </Section>
+      <SharedChannel />
       <div className="flex justify-end">
         <Button
           disabled={(!languages.dirty && !hasNewKey) || busy !== null}

@@ -43,6 +43,8 @@ type Prober struct {
 	// SubtitleLanguage is the three-letter code uploaded subtitles are labelled with.
 	SubtitleLanguage string
 	StreamURL        func(messageID int) string
+	// Share gets every subtitle that was found, so it can be posted under its video. It may be nil.
+	Share func(ctx context.Context, f media.File, m subtitles.Meta, res subtitles.Result)
 	// Settings is the settings file. When a picture-size list is set, other sizes are not
 	// searched for a subtitle. The outcome stays empty, so widening the list searches them later.
 	Settings string
@@ -149,6 +151,9 @@ func (p *Prober) resolveSubtitle(ctx context.Context, f *media.File, m match, us
 			p.log.Warn("subtitle upload failed", "message", f.MessageID, "err", err)
 			return
 		}
+		if p.Share != nil {
+			p.Share(ctx, *f, meta, res)
+		}
 	}
 	if err := p.cat.SetSubtitleOutcome(ctx, f.MessageID, res.Outcome); err != nil {
 		p.log.Warn("cannot record subtitle outcome", "message", f.MessageID, "err", err)
@@ -204,7 +209,7 @@ func (p *Prober) meta(ctx context.Context, f media.File, it Item, userID string)
 	m := subtitles.Meta{
 		MessageID: f.MessageID,
 		IMDb:      it.IMDb(), Title: it.Name, Year: it.Year,
-		FileName: f.FileName, Caption: f.Caption,
+		FileName: f.FileName, Caption: f.Caption, Size: f.Size,
 	}
 	if p.StreamURL != nil {
 		m.URL = p.StreamURL(f.MessageID)

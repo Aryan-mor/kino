@@ -129,7 +129,7 @@ func (c *SubDL) Download(ctx context.Context, tag, code string) ([]SubFile, erro
 	return ExtractSubs(raw, code)
 }
 
-var errSubdlLimited = errors.New("subdl: rate limited")
+var errSubdlLimited = fmt.Errorf("subdl: %w", ErrLimited)
 
 func (c *SubDL) get(ctx context.Context, target string, limit int64) ([]byte, error) {
 	data, err := c.getOnce(ctx, target, limit)

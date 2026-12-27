@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -51,6 +52,26 @@ type ownFiles struct {
 }
 
 func (o ownFiles) Run(ctx context.Context, _ bool) error { return o.worker.Run(ctx) }
+
+// retrier copies the worker for Retry, which goes through the same files every minute.
+func (o ownFiles) retrier() *prepare.Worker {
+	worker := *o.worker
+	worker.Titles = func(ctx context.Context, f media.File) prepare.IDs {
+		id, imdb := o.api.KnownIDs(ctx, f)
+		return prepare.IDs{TMDB: id, IMDb: imdb}
+	}
+	return &worker
+}
+
+// retrySubtitles looks again for the subtitles of wanted titles, until ctx ends. It is not a part of Run,
+// which is called only when something was posted and holds up the next sync.
+func retrySubtitles(ctx context.Context, worker *prepare.Worker, log *slog.Logger) {
+	repeatWork(ctx, metadataEvery, func(work context.Context) {
+		if err := worker.Retry(work); err != nil && work.Err() == nil {
+			log.Warn("cannot look for missing subtitles", "err", err)
+		}
+	})
+}
 
 func (o ownFiles) RefreshMetadata(ctx context.Context, _ []media.File) error {
 	return o.api.RefreshMetadata(ctx)
@@ -114,12 +135,12 @@ func (b *builtin) start(ctx context.Context, cfg config.Config, cat, homeCat *ca
 	b.login = jfapi.NewFirstLogin(builtinCredentialsFile(cfg), login)
 	b.subs = &extsubs.Store{
 		Dir: filepath.Join(cfg.DataDir, "subtitles"), Catalog: cat, Channel: pool, ChannelID: cfg.ChannelID,
-		Language: cfg.SubtitleLanguage, Log: log,
+		Beside: b.played.Subtitles, Languages: cfg.SubtitleLanguages, Log: log,
 	}
 	options := jfapi.Options{
 		Store: b.store, Files: []jfapi.Files{cat, b.played.Cat}, Streams: streams, Subtitles: b.subs, ChannelID: cfg.ChannelID,
 		Thumbnail: pool.Thumbnail, ImageDir: filepath.Join(cfg.DataDir, "images"), LibraryDir: cfg.LibraryDir,
-		Language: cfg.SubtitleLanguage, Events: b.events, Log: log,
+		Languages: cfg.SubtitleLanguages, Events: b.events, Log: log,
 	}
 	if homeCat != nil {
 		options.Files = append(options.Files, homeCat)
@@ -177,7 +198,7 @@ func (b *builtin) panel(cfg config.Config, cache *blockstore.Store) setup.Mounte
 func (b *builtin) rulesPanel(cfg config.Config) *rules.Panel {
 	return &rules.Panel{Book: b.rules, Ready: map[rules.Action]bool{
 		rules.FindSubtitle:      cfg.SubtitleLanguage != "",
-		rules.TranslateSubtitle: cfg.SubtitleLanguage != "" && cfg.SubtitleLanguage != "en" && cfg.SubtitlesOnline && cfg.GeminiAPIKey != "",
+		rules.TranslateSubtitle: translated(cfg.SubtitleLanguages) != "" && cfg.SubtitlesOnline && cfg.GeminiAPIKey != "",
 		rules.ExtractSubtitles:  archivesSubtitles(cfg),
 	}}
 }
@@ -268,6 +289,12 @@ func (b *builtin) preparer(ctx context.Context, cfg config.Config, envPath strin
 			return prepare.IDs{TMDB: id, IMDb: imdb}
 		},
 	}
+	if cfg.ExtractBytesPerSecond > 0 {
+		worker.Open = func(ctx context.Context, f media.File) io.ReaderAt {
+			return pool.Open(ctx, f.MessageID, f.DocID, f.Size)
+		}
+	}
+	saved := &savedTitles{favorites: b.api.Favorites, requested: b.queue.Wants, root: savedRoot(cfg.DataDir), log: log}
 	tools, err := subtitles.FindTools(cfg.FFprobePath)
 	if err != nil {
 		log.Info("ffprobe was not found, so the tracks inside a video are guessed from its name", "err", err)
@@ -276,7 +303,7 @@ func (b *builtin) preparer(ctx context.Context, cfg config.Config, envPath strin
 	}
 	if cfg.SubtitleLanguage == "" {
 		log.Info("SUBTITLE_LANGUAGE is not set, so no subtitles are searched")
-	} else if worker.Resolver, err = newResolver(ctx, cfg, cat, pool, users, tools, b.api.Favorites, log); err != nil {
+	} else if worker.Resolvers, err = newResolvers(ctx, cfg, cfg.SubtitleLanguages, cat, pool, users, tools, saved, log); err != nil {
 		return ownFiles{}, err
 	}
 	return ownFiles{worker: worker, api: b.api}, nil

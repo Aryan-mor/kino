@@ -2,7 +2,9 @@ package subtitles
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -28,6 +30,11 @@ const (
 	idTrackType     = 0x83
 	idCodecID       = 0x86
 	idCodecPrivate  = 0x63A2
+	idEncodings     = 0x6D80
+	idEncoding      = 0x6240
+	idEncodingScope = 0x5032
+	idCompression   = 0x5034
+	idCompAlgo      = 0x4254
 	idCluster       = 0x1F43B675
 	idCues          = 0x1C53BB6B
 	idCuePoint      = 0xBB
@@ -64,7 +71,17 @@ type mkTrack struct {
 	codec    string
 	private  []byte
 	subtitle bool
+	packing  packing
 }
+
+// packing is how the frames of a track are stored. mkvmerge packs picture subtitles by default.
+type packing int
+
+const (
+	unpacked packing = iota
+	zlibPacked
+	otherPacked // encrypted, or packed in a way only ffmpeg reads here
+)
 
 type cueRef struct {
 	track   uint64
@@ -299,9 +316,59 @@ func parseTracks(body []byte) ([]mkTrack, error) {
 				t.codec = string(k.body)
 			case idCodecPrivate:
 				t.private = append([]byte(nil), k.body...)
+			case idEncodings:
+				t.packing = packingOf(k.body)
 			}
 		}
 		out = append(out, t)
+	}
+	return out, nil
+}
+
+// packingOf reads the ContentEncodings of a track. What they leave out has a default: one encoding is
+// zlib over the frames.
+func packingOf(body []byte) packing {
+	encodings, err := iterBuf(body)
+	if err != nil || len(encodings) != 1 || encodings[0].id != idEncoding {
+		return otherPacked
+	}
+	compression, err := childBody(encodings[0].body, idCompression)
+	if err != nil {
+		return otherPacked
+	}
+	scope, hasScope := childUint(encodings[0].body, idEncodingScope)
+	algo, _ := childUint(compression, idCompAlgo)
+	if algo != 0 || (hasScope && scope != 1) {
+		return otherPacked
+	}
+	return zlibPacked
+}
+
+func childBody(body []byte, id uint64) ([]byte, error) {
+	kids, err := iterBuf(body)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range kids {
+		if k.id == id {
+			return k.body, nil
+		}
+	}
+	return nil, unsupported("element is missing")
+}
+
+func unpack(frame []byte) ([]byte, error) {
+	r, err := zlib.NewReader(bytes.NewReader(frame))
+	if err != nil {
+		return nil, fmt.Errorf("packed subtitle: %w", err)
+	}
+	defer r.Close()
+	out, err := io.ReadAll(io.LimitReader(r, maxBlock+1))
+	if err != nil {
+		return nil, fmt.Errorf("packed subtitle: %w", err)
+	}
+	if len(out) > maxBlock {
+		return nil, unsupported("subtitle block is too large")
 	}
 	return out, nil
 }
@@ -400,7 +467,7 @@ func cuesToFiles(ctx context.Context, r io.ReaderAt, size, segData, scale int64,
 		if pos < 0 || pos >= len(tracks) || !tracks[pos].subtitle {
 			return nil, unsupported("track is not an embedded subtitle")
 		}
-		if !extForCodec(tracks[pos].codec, wantPos[pos].Ext) {
+		if tracks[pos].packing == otherPacked || !extForCodec(tracks[pos].codec, wantPos[pos].Ext) {
 			return nil, unsupported("subtitle codec needs a full read")
 		}
 		if len(grouped[pos]) == 0 {
@@ -450,7 +517,7 @@ func cuesToFiles(ctx context.Context, r io.ReaderAt, size, segData, scale int64,
 				if err != nil {
 					return err
 				}
-				text, bin, err := blockText(raw)
+				text, bin, err := blockText(raw, tracks[pos].packing)
 				if err != nil {
 					return err
 				}
@@ -536,7 +603,7 @@ func readBlock(r io.ReaderAt, off, limit int64) ([]byte, error) {
 	return body, nil
 }
 
-func blockText(body []byte) (string, []byte, error) {
+func blockText(body []byte, packed packing) (string, []byte, error) {
 	frames, err := blockFrames(body)
 	if err != nil {
 		return "", nil, err
@@ -544,6 +611,11 @@ func blockText(body []byte) (string, []byte, error) {
 	var raw []byte
 	var lines []string
 	for _, f := range frames {
+		if packed == zlibPacked {
+			if f, err = unpack(f); err != nil {
+				return "", nil, err
+			}
+		}
 		raw = append(raw, f...)
 		lines = append(lines, cleanText(f))
 	}
@@ -560,11 +632,14 @@ func cleanText(b []byte) string {
 func renderTrack(t mkTrack, ext string, hits []blockHit) ([]byte, error) {
 	sort.Slice(hits, func(i, j int) bool { return hits[i].start < hits[j].start })
 	if ext == "sup" {
-		var b bytes.Buffer
+		var out []byte
 		for _, h := range hits {
-			b.Write(h.raw)
+			var err error
+			if out, err = appendSup(out, h); err != nil {
+				return nil, err
+			}
 		}
-		return b.Bytes(), nil
+		return out, nil
 	}
 	if ext == "ass" || ext == "ssa" {
 		var b strings.Builder
@@ -594,6 +669,26 @@ func renderTrack(t mkTrack, ext string, hits []blockHit) ([]byte, error) {
 		fmt.Fprintf(&b, "%d\n%s --> %s\n%s\n\n", n, srtClock(h.start), srtClock(cueEnd(hits, i)), h.text)
 	}
 	return []byte(b.String()), nil
+}
+
+// appendSup writes the segments of a block as a .sup file has them. Matroska leaves out the head of
+// each segment, which holds a mark and the time in units of 1/90000 second.
+func appendSup(out []byte, h blockHit) ([]byte, error) {
+	for left := h.raw; len(left) > 0; {
+		if len(left) < 3 {
+			return nil, io.ErrUnexpectedEOF
+		}
+		n := 3 + int(binary.BigEndian.Uint16(left[1:]))
+		if n > len(left) {
+			return nil, io.ErrUnexpectedEOF
+		}
+		out = append(out, 'P', 'G')
+		out = binary.BigEndian.AppendUint32(out, uint32(h.start*90))
+		out = append(out, 0, 0, 0, 0) // the decoding time, which players do not need
+		out = append(out, left[:n]...)
+		left = left[n:]
+	}
+	return out, nil
 }
 
 // cueEnd is when a line goes away. Without a length in the file it stays until the next one.

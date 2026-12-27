@@ -92,7 +92,7 @@ func Start(t *testing.T) *Service {
 	stub := httptest.NewServer(http.HandlerFunc(answerTMDB))
 	t.Cleanup(stub.Close)
 	titles := &tmdb.Client{Key: "key", Base: stub.URL}
-	subs := &extsubs.Store{Dir: filepath.Join(dir, "subtitles"), Catalog: cat, ChannelID: 7, Language: "en", Log: log}
+	subs := &extsubs.Store{Dir: filepath.Join(dir, "subtitles"), Catalog: cat, ChannelID: 7, Languages: []string{"en"}, Log: log}
 	s.API, err = jfapi.New(ctx, jfapi.Options{Store: s.store, Files: []jfapi.Files{cat}, Metadata: titles, Subtitles: subs, Log: log})
 	must(err)
 	queue, err := seerrapi.New(ctx, seerrapi.Options{Accounts: s.store, Users: s.API, Library: s.API, Titles: titles, Log: log})

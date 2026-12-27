@@ -122,6 +122,8 @@ backup leaves `local.db` out, because a scan makes it again.
   same goes for an empty folder, because that is what an unmounted disk leaves on Linux.
 - Every read opens the file through `os.Root`, so no link or junction leads out of the folder.
 - A film that is in the channel too becomes a second version of the same item.
+- Subtitle files beside a video are read at each request and never stored, so no scan has to notice them. A file
+  belongs to the video with the longest name it starts with. `Film.2.fa.srt` is for `Film.2.mkv`, not for `Film.mkv`.
 - The folders can be changed only from this computer or over Tailscale, at `/panel/library-folders`.
 
 ### Events and rules
@@ -314,6 +316,32 @@ which languages a file has, and the first bytes of the file answer that.
 3. The rule in the README decides whether to fetch an online subtitle. The picker takes the matching
    season and episode, and otherwise prefers a full dialogue track from the closest release.
 4. The subtitle is sent with `POST /Videos/{id}/Subtitles`, then the first `PlaybackInfo` runs.
+
+Several languages mean one `subtitles.Resolver` for each. `ResolveAll` uses the tracks that were measured once and
+one sample of the text for all of them. A language that is offered already, from a file beside the video, the channel
+or an earlier search, is skipped. So when one language fails and the file is tried again, the others are neither
+downloaded nor translated twice. Only the built-in media server does this. Jellyfin keeps every upload, and a second
+check would add the first language again.
+
+A file with an outcome is not checked again, except for `not-found` on a title somebody wants. `Worker.Retry` does
+that for the languages that are missing, and `files.subtitle_next` says when. It has a loop and a copy of the worker of
+its own. The normal check runs inside the sync loop, only after something was posted, so a favorite would wait up
+to an hour there and a long translation would hold up the next sync. A limit that is reached (`ErrLimited`) ends the
+pass. The file keeps its outcome, because neither a translation nor `not-found` may take the place of what the
+provider could have. A used-up daily quota (`QuotaError`) is the exception: only that file waits, until the quota is
+back, because the other files may need nothing from that provider.
+
+OpenSubtitles (`opensubtitles.go`) is the one source that knows a video by its bytes. The hash is the size plus the
+first and last 64 KiB, read as two ranges of the stream URL with the background header. One search carries the hash
+and the TMDB ids. A hash match is downloaded before SubDL is asked, and any other result only after SubDL had
+nothing, because a key without a login gets about 5 downloads a day. Each lookup spends at most one, and none goes
+to translation sources.
+
+A translation starts from an English subtitle that came with the video when there is one. The tracks in
+`extsubs.Store` cost nothing. Otherwise the tracks inside the video are read through its index with
+`pool.Open`, which fetches only the pages it needs. The block cache of the player would load almost the whole file.
+A track counts only if it holds at least 2 cues a minute, ends near the end of the video and is written in
+English, because tags are often wrong.
 
 The order in step 4 is required. `MediaSourceManager` holds a singleton `DirectoryService` whose
 folder cache never expires, and every `PlaybackInfo` on a `.strm` refreshes the item from that cache.
@@ -516,6 +544,42 @@ the message id of the video.
 
 A mirror copies a ready video together with its archive, one right after the other. A post that says it has an archive
 (`sa=yes`) waits until the archive has been seen. An archive that shows up after its video went is sent later.
+
+### A subtitle that was found, posted under its video
+
+Off by default (`SHARE_SUBTITLES`, or the switch on the Shared library page). With it on, a subtitle the check found on
+a site or in another channel, or made by translating, is posted as a plain `.srt` or `.ass` reply to the signed post.
+It is not a `jftg-subs-` archive, so it can never take the place of the tracks taken out of the video.
+
+The channel keeps no caption for a subtitle file, so the name carries what a reader needs:
+`Title S01E02 1080p.kino-shared.fa.srt`, or `….kino-shared.machine-translated.fa.srt`. The caption is signed like the
+one of an archive. A machine translation says so in words, has `srt.mt` as the codec of its signed line, and gets no
+language hashtag, so a search from another library does not take it for a subtitle somebody made. A player of the
+built-in server lists it as "Machine translation" (an external Jellyfin is given the text without that name), and a
+subtitle somebody made wins over it.
+
+Only subtitles found while the switch is on are posted, and a post that fails is not tried again. Mirrors do not copy
+these files. They are deleted with their video.
+
+### Subtitles shared between installations
+
+`internal/subindex`. It needs no shared library. The user makes a **public channel** once, from the Subtitles page
+(`cmd/kino/subchannel.go`). It is stored as state in the catalog and is not a mirror, so no video is copied there; it is
+in the list of channels that move to another account.
+
+- **Posting.** A subtitle from a site, a translation, and each whole text track taken out of a video (one per chosen
+  language) is posted as a file with the hashtag `#sub_tm_<m_ID | tv_ID_S_E>_<lang>[_mt]_s<video bytes>` in its
+  caption. What came from Telegram is not posted again. The catalog table `subtitle_posts` remembers what was posted and
+  is the queue of links: the publisher of the mirror links also hands these to the hashtag index.
+- **Lookup.** The order is: the user's own files, a shared subtitle made by a person, the sites, a shared machine
+  translation, translating. A video that takes no translation is not given a shared machine one either.
+- **The index bot's answer** reaches a library bot as an update. Telegram does not let a bot read a chat's history.
+- **A stranger's file is checked.** Only `.srt` and `.ass` up to 1 MiB, the same size or the same picture size as the
+  video, at least 20 lines of text in the language, and times that fit the running time. The embedded timing is not
+  compared.
+- After a failed query the index is left alone for 5 minutes, so a check never waits on it twice in a row.
+
+Subtitles found before the channel was made are not posted.
 
 ### Nobody vouches for a key: the post is checked against its file
 

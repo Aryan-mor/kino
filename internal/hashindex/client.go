@@ -153,7 +153,8 @@ func (c *Client) Submit(ctx context.Context, items []Item) (int, error) {
 		if !strings.HasPrefix(reply, "added ") {
 			return sent, fmt.Errorf("the index answered: %s", firstLine(reply))
 		}
-		if strings.Contains(reply, "over the rate limit") {
+		// The index also turns links away while too many wait for a check, and they must be sent again.
+		if strings.Contains(reply, "over the rate limit") || strings.Contains(reply, "wait for a check") {
 			return sent, ErrRateLimited
 		}
 		sent += n

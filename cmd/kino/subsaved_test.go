@@ -31,6 +31,18 @@ func TestWatchlistSeriesCoversEveryEpisode(t *testing.T) {
 	}
 }
 
+func TestARequestCountsLikeAFavorite(t *testing.T) {
+	s := &savedTitles{root: t.TempDir(), requested: func(_ context.Context, tmdb int, series bool) (bool, error) {
+		return tmdb == 603 && !series, nil
+	}}
+	if !s.allows(t.Context(), subtitles.Meta{TMDB: 603}) {
+		t.Error("a requested film was skipped")
+	}
+	if s.allows(t.Context(), subtitles.Meta{TMDB: 603, Season: 1, Episode: 1}) {
+		t.Error("the request of a film covers a series with the same id")
+	}
+}
+
 func sqlOpenWatchlist(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

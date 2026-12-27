@@ -25,9 +25,6 @@ import (
 
 const (
 	maxTries = 3
-	// minCuesPerMinute decides that a track is hollow, such as an advertisement or signs only,
-	// tagged as a full subtitle. Normal dialogue runs near ten cues a minute.
-	minCuesPerMinute = 2
 	// emptySRT stands in for a track with no cues. Jellyfin extracts again on an empty file.
 	emptySRT = "1\n00:00:00,000 --> 00:00:00,500\n \n"
 )
@@ -73,6 +70,8 @@ type Worker struct {
 	// Settings is the settings file. When a picture-size list is set, other sizes stay pending
 	// and are not extracted. Empty means every size, so widening the list picks them up later.
 	Settings string
+	// Share gets the text tracks taken out of a video, so they can be posted. It may be nil.
+	Share func(ctx context.Context, f media.File, m jellyfin.Located, userID string, tracks []Entry)
 	// Rules says which files and languages are extracted. The others stay pending. Nil means all.
 	Rules *rules.Book
 
@@ -284,6 +283,10 @@ func (w *Worker) process(ctx context.Context, f media.File, m jellyfin.Located, 
 		if entries, err = w.extract(ctx, f, info, whole); err != nil {
 			return err
 		}
+	}
+	// Before replaceHollow, which may put a found or translated text in the place of a track.
+	if w.Share != nil {
+		w.Share(ctx, f, m, userID, wholeTracks(entries, f.DurationSeconds))
 	}
 	w.replaceHollow(ctx, f, m, userID, info, entries)
 	if err := w.install(m.SourceID, info, entries); err != nil {
@@ -519,7 +522,7 @@ func (w *Worker) replaceHollow(ctx context.Context, f media.File, m jellyfin.Loc
 		if e.Language != w.Resolver.Language {
 			continue
 		}
-		if float64(countCues(e)) >= minCuesPerMinute*minutes {
+		if float64(countCues(e)) >= subtitles.MinCuesPerMinute*minutes {
 			return // A real track in the language exists.
 		}
 		if target < 0 && e.Ext == "srt" {
@@ -544,6 +547,19 @@ func (w *Worker) replaceHollow(ctx context.Context, f media.File, m jellyfin.Loc
 	if err := w.Catalog.SetSubtitleOutcome(ctx, f.MessageID, subtitles.OutcomeHollow); err != nil {
 		w.Log.Warn("cannot record subtitle outcome", "message", f.MessageID, "err", err)
 	}
+}
+
+// wholeTracks are the text tracks that hold the dialogue of the whole video, not only forced lines
+// or an advert.
+func wholeTracks(entries []Entry, seconds int) []Entry {
+	fewest := max(20, subtitles.MinCuesPerMinute*float64(seconds)/60)
+	var out []Entry
+	for _, e := range entries {
+		if (e.Ext == "srt" || e.Ext == "ass") && float64(countCues(e)) >= fewest {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func countCues(e Entry) int {

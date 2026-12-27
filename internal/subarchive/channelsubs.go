@@ -3,6 +3,8 @@ package subarchive
 import (
 	"context"
 	"path"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/Aryan-mor/kino/internal/catalog"
@@ -30,6 +32,7 @@ func (c *ChannelSubs) Lookup(ctx context.Context, m subtitles.Meta) (*subtitles.
 	if f, err := c.Catalog.Get(ctx, m.MessageID); err == nil {
 		video = &f
 	}
+	var translated *subtitles.SubFile
 	for _, a := range all {
 		if IsArchiveName(a.FileName) || a.DocID == 0 || !Belongs(a, m.MessageID, video) {
 			continue
@@ -38,14 +41,24 @@ func (c *ChannelSubs) Lookup(ctx context.Context, m subtitles.Meta) (*subtitles.
 		if err != nil {
 			return nil, err
 		}
-		for _, f := range c.files(a, data) {
-			if lang.IsLanguage(c.Language, f.Text) {
-				picked := f
+		files := c.files(a, data)
+		if m.Episode > 0 {
+			files = subtitles.ForEpisode(files, m.Season, m.Episode)
+		}
+		machine, _ := subtitles.ParseShared(a.FileName)
+		for _, f := range files {
+			if !lang.IsLanguage(c.Language, f.Text) {
+				continue
+			}
+			picked := f
+			picked.Machine = machine
+			if !machine {
 				return &picked, nil
 			}
+			translated = &picked // used when there is no subtitle somebody made
 		}
 	}
-	return nil, nil
+	return translated, nil
 }
 
 func (c *ChannelSubs) files(a media.Attachment, data []byte) []subtitles.SubFile {
@@ -60,7 +73,8 @@ func (c *ChannelSubs) files(a media.Attachment, data []byte) []subtitles.SubFile
 }
 
 // Belongs reports that a subtitle file in the channel is for this video: it replies to it, or its
-// name parses to the same title and episode. video may be nil, and then only a reply counts.
+// name parses to the same title and episode. The archive of a whole season belongs to each of its
+// episodes. video may be nil, and then only a reply counts.
 func Belongs(a media.Attachment, messageID int, video *media.File) bool {
 	if a.ReplyTo != 0 {
 		return a.ReplyTo == messageID
@@ -68,8 +82,34 @@ func Belongs(a media.Attachment, messageID int, video *media.File) bool {
 	if video == nil {
 		return false
 	}
-	want := naming.Parse(video.FileName, video.Caption)
-	got := naming.Parse(a.FileName, "")
+	// The caption may carry a translated title, while a subtitle is named after the file.
+	for _, caption := range []string{video.Caption, ""} {
+		want := naming.Parse(video.FileName, caption)
+		if sameVideo(want, naming.Parse(a.FileName, "")) || want.Episode && inSeasonPack(want, a.FileName) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameVideo(want, got naming.Parsed) bool {
+	return sameTitle(want, got) && want.Episode == got.Episode && want.Season == got.Season && want.Number == got.Number
+}
+
+// sameTitle tells a remake from the first film by its year. Sources often differ by one year.
+func sameTitle(want, got naming.Parsed) bool {
+	apart := want.Year - got.Year
 	return want.Title != "" && strings.EqualFold(want.Title, got.Title) &&
-		want.Episode == got.Episode && want.Season == got.Season && want.Number == got.Number
+		(want.Year == 0 || got.Year == 0 || (apart >= -1 && apart <= 1))
+}
+
+var reSeasonPack = regexp.MustCompile(`(?i)^(.+?)[ ._-]+(?:s|season[ ._-]?)(\d{1,2})(?:[ ._-].*)?\.zip$`)
+
+func inSeasonPack(want naming.Parsed, name string) bool {
+	m := reSeasonPack.FindStringSubmatch(name)
+	if m == nil {
+		return false
+	}
+	season, err := strconv.Atoi(m[2])
+	return err == nil && season == want.Season && sameTitle(want, naming.Parse(m[1]+".mkv", ""))
 }

@@ -477,13 +477,23 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 
 	var prober *jellyfin.Prober
 	var files preparer
+	hub.share = cfg.ShareSubtitles
+	public := subtitlePoster(cat, pool, log)
+	share := shareBoth(sharedSubtitles(cfg, cat, pool, hub, log), public)
+	// describe says which title a video is, for the tracks taken out of it.
+	var describe func(context.Context, media.File, jellyfin.Located, string) subtitles.Meta
 	if own != nil {
 		mine, err := own.preparer(ctx, cfg, envPath, cat, pool, users, engine, lib, log)
 		if err != nil {
 			return err
 		}
 		files = mine
-		go mine.runPlayed(ctx, played, streamBase, token, log)
+		mine.worker.Share = share
+		describe = func(ctx context.Context, f media.File, _ jellyfin.Located, _ string) subtitles.Meta {
+			return mine.worker.Meta(ctx, f)
+		}
+		go mine.runPlayed(ctx, played, streamBase, token, shareBoth(nil, public), log)
+		go retrySubtitles(ctx, mine.retrier(), log)
 		go own.refreshMetadata(ctx, log)
 		go own.answerSearches(ctx, cfg.GatewayListen, log)
 	}
@@ -502,6 +512,10 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 		prober = jellyfin.NewProber(jf, cat, engine, log)
 		prober.Settings = envPath
 		prober.StreamURL = lib.StreamURL
+		prober.Share = share
+		describe = func(ctx context.Context, f media.File, m jellyfin.Located, userID string) subtitles.Meta {
+			return prober.Meta(ctx, f, m.Item, userID)
+		}
 		if err := setupSubtitles(ctx, cfg, cat, pool, users, prober, log); err != nil {
 			return err
 		}
@@ -591,7 +605,8 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 	go func() {
 		defer close(archiveDone)
 		if prober != nil || own != nil {
-			archiveLoop(ctx, cfg, envPath, cat, prober, own, pool, lib, hub, log)
+			tracks := shareTracks(public, cfg.SubtitleLanguages, describe)
+			archiveLoop(ctx, cfg, envPath, cat, prober, own, pool, lib, hub, tracks, log)
 		}
 	}()
 
@@ -707,9 +722,12 @@ func settingsPanel(envPath, dataDir string, wizard *setup.Wizard, pool *tgpool.P
 		MirrorDo:     mirrorsDo(cat, pool, users, channel),
 		MirrorCreate: jobs.mirrorCreate(cat, pool, users, envPath, channel),
 		BotCreate:    jobs.botCreate(users, envPath, channel),
-		ShareDo:      newLibraryShare(users, ctl, jobs, cat, news, channel, homeChannel, envPath).do,
-		BotMode:      setBotMode(pool, users, cat),
-		MakeBotAdmin: botPromoter(users),
+
+		SubtitleChannel:   subtitleChannelView(cat, users),
+		SubtitleChannelDo: jobs.subtitleChannelDo(cat, pool, users, envPath, channel),
+		ShareDo:           newLibraryShare(users, ctl, jobs, cat, news, channel, homeChannel, envPath).do,
+		BotMode:           setBotMode(pool, users, cat),
+		MakeBotAdmin:      botPromoter(users),
 		OnBotAdded: func(usernames []string) {
 			if users == nil {
 				return
@@ -1113,51 +1131,73 @@ func setupSubtitles(ctx context.Context, cfg config.Config, cat *catalog.Catalog
 		return nil
 	}
 	jf := jellyfin.New(cfg.JellyfinURL, cfg.JellyfinAPIKey)
-	resolver, err := newResolver(ctx, cfg, cat, pool, users, tools, func(ctx context.Context) (movies, series map[int]bool, err error) {
-		saved, err := jf.Favorites(ctx)
-		return saved.Movies, saved.Series, err
-	}, log)
+	// shortcut: one language, because Jellyfin keeps what is uploaded and a second check would add it twice.
+	// Ask Jellyfin what an item has before giving it the whole list.
+	saved := &savedTitles{root: savedRoot(cfg.DataDir), log: log, favorites: func(ctx context.Context) (movies, series map[int]bool, err error) {
+		titles, err := jf.Favorites(ctx)
+		return titles.Movies, titles.Series, err
+	}}
+	resolvers, err := newResolvers(ctx, cfg, cfg.SubtitleLanguages[:1], cat, pool, users, tools, saved, log)
 	if err != nil {
 		return err
 	}
-	prober.Subtitles = resolver
+	prober.Subtitles = resolvers[0]
 	prober.SubtitleLanguage = lang.ISO3(cfg.SubtitleLanguage)
 	return nil
 }
 
-// newResolver finds subtitles in the preferred language. tools may be empty when there is no ffprobe.
-func newResolver(ctx context.Context, cfg config.Config, cat *catalog.Catalog, pool *tgpool.Pool, users *tguser.Manager, tools subtitles.Tools, favorites favoriteTitles, log *slog.Logger) (*subtitles.Resolver, error) {
-	changed, err := cat.SwitchSubtitleLanguage(ctx, cfg.SubtitleLanguage)
+// newResolvers finds subtitles, with one resolver for each language. tools may be empty when there is
+// no ffprobe.
+func newResolvers(ctx context.Context, cfg config.Config, codes []string, cat *catalog.Catalog, pool *tgpool.Pool, users *tguser.Manager, tools subtitles.Tools, saved *savedTitles, log *slog.Logger) ([]*subtitles.Resolver, error) {
+	changed, err := cat.SwitchSubtitleLanguages(ctx, codes...)
 	if err != nil {
-		return nil, fmt.Errorf("subtitle language: %w", err)
+		return nil, fmt.Errorf("subtitle languages: %w", err)
 	}
 	if changed {
-		log.Info("subtitle language changed, checking every file again", "language", cfg.SubtitleLanguage)
+		log.Info("subtitle languages changed, checking every file again", "languages", codes)
 	}
-	resolver := &subtitles.Resolver{Tools: tools, Language: cfg.SubtitleLanguage, Local: &subarchive.ChannelSubs{
-		Catalog: cat, Channel: pool, Language: cfg.SubtitleLanguage,
-	}}
-	if cfg.SubtitlesOnline {
-		if provider, ok := subtitles.NewSubPlus(cfg.SubtitleLanguage); ok {
+	var subdl *subtitles.SubDL
+	if len(cfg.SubDLKeys) > 0 {
+		subdl = subtitles.NewSubDL(cfg.SubDLKeys)
+	}
+	// One client for every language, because they share the downloads of a day.
+	openSubtitles := subtitles.NewOpenSubtitles(cfg.OpenSubtitlesKey)
+	shared := sharedIndex(cfg, pool, users, log)
+	var out []*subtitles.Resolver
+	for _, code := range codes {
+		resolver := &subtitles.Resolver{Tools: tools, Language: code, Local: &subarchive.ChannelSubs{
+			Catalog: cat, Channel: pool, Language: code,
+		}}
+		out = append(out, resolver)
+		if !cfg.SubtitlesOnline {
+			continue
+		}
+		if provider, ok := subtitles.NewSubPlus(code); ok {
 			resolver.Provider = provider
 		} else {
-			log.Warn("sub-plus.ir does not offer this language, so that source is off", "language", cfg.SubtitleLanguage)
+			log.Warn("sub-plus.ir does not offer this language, so that source is off", "language", code)
 		}
-		if cfg.SubtitleLanguage != "en" {
+		resolver.SubDL, resolver.Remote, resolver.Saved = subdl, tgsearch.Remote(users), saved.allows
+		resolver.OpenSubtitles, resolver.Shared = openSubtitles, shared
+		if code == translated(codes) {
 			if english, ok := subtitles.NewSubPlus("en"); ok {
 				resolver.English = english
 			}
+			resolver.Gemini = subtitles.NewGemini(cfg.GeminiAPIKey)
 		}
-		if len(cfg.SubDLKeys) > 0 {
-			resolver.SubDL = subtitles.NewSubDL(cfg.SubDLKeys)
-		}
-		resolver.Gemini = subtitles.NewGemini(cfg.GeminiAPIKey)
-		resolver.Remote = tgsearch.Remote(users)
-		resolver.Saved = (&savedTitles{
-			favorites: favorites, root: savedRoot(cfg.DataDir), log: log,
-		}).allows
 	}
-	return resolver, nil
+	return out, nil
+}
+
+// translated is the one language English subtitles are translated into, because each translation costs
+// a part of the daily quota. It is the most preferred language that is not English, or empty.
+func translated(codes []string) string {
+	for _, code := range codes {
+		if code != "en" {
+			return code
+		}
+	}
+	return ""
 }
 
 // openGroup prepares the shared library on the main channel. Nil means it is off, and the channel
@@ -1370,6 +1410,7 @@ func forumView(cat *catalog.Catalog, hub *groupHub) func(context.Context) (any, 
 		view := map[string]any{
 			"group":            groupOn == "true" || (groupOn == "" && enabled),
 			"delete_originals": del == "true" || del == "1",
+			"share_subtitles":  switchOn(ctx, cat, shareStateKey, hub != nil && hub.share),
 		}
 		if groupErr != "" {
 			view["error"] = groupErr
@@ -1404,16 +1445,16 @@ func forumDo(envPath string, cat *catalog.Catalog, hub *groupHub, pool *tgpool.P
 				return nil, err
 			}
 			return map[string]any{"ok": true, "restart": true}, nil
-		case "originals":
-			on := truthy(body["on"])
-			if err := setup.UpdateEnv(envPath, map[string]string{"INBOX_DELETE_ORIGINALS": strconv.FormatBool(on)}); err != nil {
+		case "originals", "subtitles":
+			env, key := "INBOX_DELETE_ORIGINALS", "inbox.delete_originals"
+			if action == "subtitles" {
+				env, key = "SHARE_SUBTITLES", shareStateKey
+			}
+			value := strconv.FormatBool(truthy(body["on"]))
+			if err := setup.UpdateEnv(envPath, map[string]string{env: value}); err != nil {
 				return nil, err
 			}
-			value := "false"
-			if on {
-				value = "true"
-			}
-			if err := cat.SetStateValue(ctx, "inbox.delete_originals", value); err != nil {
+			if err := cat.SetStateValue(ctx, key, value); err != nil {
 				return nil, err
 			}
 			return map[string]any{"ok": true}, nil
@@ -1477,7 +1518,9 @@ func archivesSubtitles(cfg config.Config) bool {
 
 // archiveLoop keeps the embedded subtitles of every video in the channel, one video at a time. The
 // tracks come from prober, or from own without an external Jellyfin.
-func archiveLoop(ctx context.Context, cfg config.Config, envPath string, cat *catalog.Catalog, prober *jellyfin.Prober, own *builtin, pool *tgpool.Pool, lib *library.Library, hub *groupHub, log *slog.Logger) {
+func archiveLoop(ctx context.Context, cfg config.Config, envPath string, cat *catalog.Catalog, prober *jellyfin.Prober, own *builtin, pool *tgpool.Pool, lib *library.Library, hub *groupHub,
+	tracks func(context.Context, media.File, jellyfin.Located, string, []subarchive.Entry), log *slog.Logger,
+) {
 	if cfg.ExtractBytesPerSecond == 0 {
 		log.Info("subtitle extraction is off")
 		return
@@ -1492,7 +1535,7 @@ func archiveLoop(ctx context.Context, cfg config.Config, envPath string, cat *ca
 		Open: func(ctx context.Context, f media.File) io.ReaderAt {
 			return pool.Open(ctx, f.MessageID, f.DocID, f.Size)
 		},
-		StreamURL: lib.StreamURL, Log: log, Settings: envPath,
+		StreamURL: lib.StreamURL, Log: log, Settings: envPath, Share: tracks,
 	}
 	if own != nil {
 		w.Probes, w.Rules = own.subs, own.rules

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/gotd/td/tg"
-	"github.com/gotd/td/tgerr"
 )
 
 // talkMu lets one conversation with an index bot run at a time, so a reply is never read by the
@@ -60,43 +59,34 @@ func (p *Pool) TalkToBot(ctx context.Context, username, text string, wait time.D
 	if in == nil {
 		return "", errors.New("that name is not a bot")
 	}
-	up, err := api.MessagesSendMessage(ctx, &tg.MessagesSendMessageRequest{
+	// Telegram does not let a bot read a chat's history, so the answer is taken from the updates.
+	replies, stop := b.inbox.expect(peer.UserID)
+	defer stop()
+	sent, err := api.MessagesSendMessage(ctx, &tg.MessagesSendMessageRequest{
 		Peer: in, Message: text, RandomID: int64(binary.LittleEndian.Uint64(raw[:])),
 	})
 	if err != nil {
 		return "", err
 	}
-	sent := talkSentID(up)
-	deadline := time.Now().Add(wait)
+	return answerAfter(ctx, replies, sentPrivateID(sent), wait)
+}
+
+// answerAfter returns the first reply newer than the message that was sent. An older one answers a
+// question that was given up on.
+// shortcut: a late answer that arrives after the next question was sent still passes, because the
+// index bot does not reply to the question; match on the reply-to id once it does.
+func answerAfter(ctx context.Context, replies <-chan Private, sent int, wait time.Duration) (string, error) {
+	timeout := time.After(wait)
 	for {
 		select {
-		case <-time.After(time.Second):
+		case reply := <-replies:
+			if reply.MessageID > sent {
+				return reply.Text, nil
+			}
+		case <-timeout:
+			return "", errors.New("the bot did not answer")
 		case <-ctx.Done():
 			return "", ctx.Err()
-		}
-		hist, err := api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{Peer: in, Limit: 10, MinID: sent})
-		if err != nil {
-			if d, ok := tgerr.AsFloodWait(err); ok && time.Now().Add(d).Before(deadline) {
-				select {
-				case <-time.After(d):
-					continue
-				case <-ctx.Done():
-					return "", ctx.Err()
-				}
-			}
-			return "", err
-		}
-		answer := ""
-		for _, msg := range talkMessages(hist) {
-			if m, ok := msg.(*tg.Message); ok && !m.Out && m.ID > sent {
-				answer = m.Message
-			}
-		}
-		if answer != "" {
-			return answer, nil
-		}
-		if time.Now().After(deadline) {
-			return "", errors.New("the bot did not answer")
 		}
 	}
 }
@@ -112,36 +102,4 @@ func (p *Pool) readyBot() *bot {
 		}
 	}
 	return nil
-}
-
-func talkMessages(res tg.MessagesMessagesClass) []tg.MessageClass {
-	switch v := res.(type) {
-	case *tg.MessagesMessages:
-		return v.Messages
-	case *tg.MessagesMessagesSlice:
-		return v.Messages
-	case *tg.MessagesChannelMessages:
-		return v.Messages
-	default:
-		return nil
-	}
-}
-
-func talkSentID(res tg.UpdatesClass) int {
-	switch v := res.(type) {
-	case *tg.Updates:
-		for _, u := range v.Updates {
-			switch n := u.(type) {
-			case *tg.UpdateNewMessage:
-				if m, ok := n.Message.(*tg.Message); ok {
-					return m.ID
-				}
-			case *tg.UpdateMessageID:
-				return n.ID
-			}
-		}
-	case *tg.UpdateShortSentMessage:
-		return v.ID
-	}
-	return 0
 }

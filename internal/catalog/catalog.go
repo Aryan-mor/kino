@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Aryan-mor/kino/internal/media"
@@ -48,6 +50,7 @@ var migrations = []struct{ column, ddl string }{
 	{"subtitle_outcome", `ALTER TABLE files ADD COLUMN subtitle_outcome TEXT NOT NULL DEFAULT ''`},
 	{"extract_state", `ALTER TABLE files ADD COLUMN extract_state TEXT NOT NULL DEFAULT ''`},
 	{"extract_tries", `ALTER TABLE files ADD COLUMN extract_tries INTEGER NOT NULL DEFAULT 0`},
+	{"subtitle_next", `ALTER TABLE files ADD COLUMN subtitle_next INTEGER NOT NULL DEFAULT 0`},
 	{"width", `ALTER TABLE files ADD COLUMN width INTEGER NOT NULL DEFAULT 0`},
 	{"height", `ALTER TABLE files ADD COLUMN height INTEGER NOT NULL DEFAULT 0`},
 	{"backend", `ALTER TABLE files ADD COLUMN backend TEXT NOT NULL DEFAULT ''`},
@@ -112,7 +115,7 @@ func Open(path string) (*Catalog, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply channel index schema: %w", err)
 	}
-	if _, err := db.Exec(mirrorSchema + indexSharedSchema); err != nil {
+	if _, err := db.Exec(mirrorSchema + indexSharedSchema + subtitlePostsSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("apply mirror schema: %w", err)
 	}
@@ -282,9 +285,22 @@ func (c *Catalog) SetDuration(ctx context.Context, messageID, seconds int) error
 	return err
 }
 
-// SetSubtitleOutcome records a finished subtitle check.
+// SetSubtitleOutcome records a finished subtitle check. SubtitlesMissing may return the file at once.
 func (c *Catalog) SetSubtitleOutcome(ctx context.Context, messageID int, outcome string) error {
-	_, err := c.db.ExecContext(ctx, `UPDATE files SET subtitle_outcome=? WHERE message_id=?`, outcome, messageID)
+	_, err := c.db.ExecContext(ctx, `UPDATE files SET subtitle_outcome=?, subtitle_next=0 WHERE message_id=?`, outcome, messageID)
+	return err
+}
+
+// SubtitlesMissing returns files a check found no subtitle for, in at least one language, that may be
+// checked again by now. The newest post comes first.
+func (c *Catalog) SubtitlesMissing(ctx context.Context, now time.Time) ([]media.File, error) {
+	return c.query(ctx, selectFiles+`
+		WHERE subtitle_outcome LIKE '%not-found%' AND subtitle_next<=? AND rel_path NOT LIKE 'Music/%'`+newestOrder, now.Unix())
+}
+
+// RetrySubtitlesAt sets when SubtitlesMissing returns a file again.
+func (c *Catalog) RetrySubtitlesAt(ctx context.Context, messageID int, at time.Time) error {
+	_, err := c.db.ExecContext(ctx, `UPDATE files SET subtitle_next=? WHERE message_id=?`, at.Unix(), messageID)
 	return err
 }
 
@@ -316,9 +332,11 @@ func (c *Catalog) Delete(ctx context.Context, messageID int) error {
 	return err
 }
 
-// SwitchSubtitleLanguage stores the configured language. When it differs from the stored one,
-// every finished check is cleared so files are checked again, and it reports true.
-func (c *Catalog) SwitchSubtitleLanguage(ctx context.Context, code string) (bool, error) {
+// SwitchSubtitleLanguages stores the configured languages. When they differ from the stored ones,
+// every finished check is cleared so files are checked again, and it reports true. Another order of
+// the same languages is not a change.
+func (c *Catalog) SwitchSubtitleLanguages(ctx context.Context, codes ...string) (bool, error) {
+	code := strings.Join(slices.Sorted(slices.Values(codes)), ",")
 	var old string
 	err := c.db.QueryRowContext(ctx, `SELECT value FROM state WHERE key='subtitle_language'`).Scan(&old)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

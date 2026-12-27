@@ -287,3 +287,33 @@ func TestStreamByMediaSourceID(t *testing.T) {
 		}
 	}
 }
+
+func TestTheSubtitleThatIsOnAtFirst(t *testing.T) {
+	audio := func(code string) mediaStream { return mediaStream{Type: "Audio", Index: 1, Language: iso3(code)} }
+	text := func(index int, code string) mediaStream {
+		return mediaStream{Type: "Subtitle", Index: index, Language: iso3(code)}
+	}
+	forced := text(2, "fa")
+	forced.IsForced = true
+	s := &Server{opts: Options{Languages: []string{"fa", "en"}}}
+	for name, tc := range map[string]struct {
+		streams []mediaStream
+		want    int // 0 for none
+	}{
+		"the preferred language":            {[]mediaStream{audio("de"), text(2, "en"), text(3, "fa")}, 3},
+		"the next language":                 {[]mediaStream{audio("de"), text(2, "en")}, 2},
+		"sound in the preferred language":   {[]mediaStream{audio("fa"), text(2, "en")}, 0},
+		"sound and subtitle in it":          {[]mediaStream{audio("fa"), text(2, "en"), text(3, "fa")}, 3},
+		"a forced track is not a full one":  {[]mediaStream{audio("de"), forced, text(3, "en")}, 3},
+		"a language that was not asked for": {[]mediaStream{audio("de"), text(2, "tr")}, 0},
+	} {
+		sound, subtitle := s.defaultStreams(tc.streams)
+		got := 0
+		if subtitle != nil {
+			got = *subtitle
+		}
+		if got != tc.want || sound == nil || *sound != 1 {
+			t.Errorf("%s: %d, want %d", name, got, tc.want)
+		}
+	}
+}

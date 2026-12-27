@@ -137,6 +137,9 @@ func (s *libraryShare) otherChannels(ctx context.Context) ([]share.Channel, erro
 	for _, m := range mirrors {
 		out = append(out, share.Channel{ID: m.ChannelID, Title: m.Title})
 	}
+	if channel, made := subtitleChannel(ctx, s.cat); made {
+		out = append(out, share.Channel{ID: channel.ID, Title: channel.Title})
+	}
 	if s.home != 0 {
 		out = append(out, share.Channel{ID: s.home, Title: "Home videos", BotsOnly: true})
 	}

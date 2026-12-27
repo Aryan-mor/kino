@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -25,6 +26,18 @@ func TestASnapshotIsAdoptedOnlyByItsChannel(t *testing.T) {
 	}
 	copied := filepath.Join(dir, "copy.db")
 	if err := cat.Snapshot(ctx, copied); err != nil {
+		t.Fatal(err)
+	}
+
+	// A backup of an earlier version lacks the newest column.
+	old, err := sql.Open("sqlite", copied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(`ALTER TABLE files DROP COLUMN subtitle_next`); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
 
