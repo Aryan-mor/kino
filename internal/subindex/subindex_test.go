@@ -315,17 +315,29 @@ func TestAForgottenAnswerIsAskedAgain(t *testing.T) {
 func TestOnlyAnAnnouncedLookupWaitsForABusyAccount(t *testing.T) {
 	index := &fakeIndex{entries: []hashindex.Entry{{Channel: "subs", Message: 1, Tag: "#sub_tm_m_603_de_s9"}}}
 	posts := &fakePosts{captions: map[int]string{1: "#sub_tm_m_603_de_s9"}, files: map[int]string{1: german()}, busy: 2}
-	source := &Source{Index: index, Posts: posts, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), BusyWait: time.Millisecond}
+	now := time.Now()
+	source := &Source{
+		Index: index, Posts: posts, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), BusyWait: time.Millisecond,
+		Now: func() time.Time { return now },
+	}
 	find := func() *subtitles.SubFile {
 		return source.Lookup(context.Background(), subtitles.Meta{TMDB: 603, Size: 9}, "de", false, 90*60)
 	}
 	if find() != nil || posts.busy != 1 {
 		t.Fatalf("an ordinary lookup waited, %d left", posts.busy)
 	}
-	posts.busy = 2
 	source.Announce([]string{"#sub_tm_m_603_de"})
-	if find() == nil {
-		t.Error("the busy account was not asked again")
+	// Every lookup of the announced subtitle waits, such as that of a second copy of the film.
+	for range 2 {
+		posts.busy = 2
+		if find() == nil {
+			t.Fatal("the busy account was not asked again")
+		}
+	}
+	now = now.Add(awaitFor)
+	posts.busy = 1
+	if find() != nil {
+		t.Error("a lookup long after the announcement waited")
 	}
 }
 

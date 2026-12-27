@@ -25,6 +25,9 @@ const (
 	openFor = 90 * time.Second
 	// busyWait is how long a busy account is given before the posts are asked for again.
 	busyWait = 5 * time.Second
+	// awaitFor is how long after an announcement its lookups wait for a busy account, which covers a slow
+	// pass over the files it made due.
+	awaitFor = time.Hour
 	// pause leaves the index alone after it failed, so a check never waits on it again and again.
 	pause    = 5 * time.Minute
 	keepFor  = 10 * time.Minute
@@ -64,8 +67,8 @@ type Source struct {
 	indexPausedUntil time.Time
 	postsPausedUntil time.Time
 	cache            map[string]cached
-	// awaited are the announced subtitles, whose next lookup waits for a busy account.
-	awaited map[string]bool
+	// awaited is until when the lookups of an announced subtitle wait for a busy account.
+	awaited map[string]time.Time
 }
 
 type cached struct {
@@ -99,7 +102,7 @@ func (s *Source) Lookup(ctx context.Context, m subtitles.Meta, language string, 
 	hits, err := s.Posts.PostsByLink(open, refs)
 	// An announced subtitle gets only this look, so a busy account is waited for. An ordinary check goes
 	// on to the other sources at once.
-	wait := s.take(prefix)
+	wait := s.announced(prefix)
 	for wait && errors.Is(err, tguser.ErrNoFreeSession) && sleep(open, cmp.Or(s.BusyWait, busyWait)) {
 		hits, err = s.Posts.PostsByLink(open, refs)
 	}
@@ -126,25 +129,28 @@ func (s *Source) Announce(prefixes []string) time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cache = nil
+	resumes := s.postsPausedUntil
+	if s.indexPausedUntil.After(resumes) {
+		resumes = s.indexPausedUntil
+	}
+	from := s.now()
+	if resumes.After(from) {
+		from = resumes
+	}
 	if s.awaited == nil {
-		s.awaited = map[string]bool{}
+		s.awaited = map[string]time.Time{}
 	}
 	for _, p := range prefixes {
-		s.awaited[p] = true
+		s.awaited[p] = from.Add(awaitFor)
 	}
-	if s.indexPausedUntil.After(s.postsPausedUntil) {
-		return s.indexPausedUntil
-	}
-	return s.postsPausedUntil
+	return resumes
 }
 
-// take reports, once, that a subtitle was announced under the prefix.
-func (s *Source) take(prefix string) bool {
+// announced reports that a subtitle was announced under the prefix a short while ago.
+func (s *Source) announced(prefix string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	announced := s.awaited[prefix]
-	delete(s.awaited, prefix)
-	return announced
+	return s.now().Before(s.awaited[prefix])
 }
 
 // sleep waits, and reports false when ctx ended first.
