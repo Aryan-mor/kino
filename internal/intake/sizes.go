@@ -49,7 +49,7 @@ func (s *Service) skipSize(ctx context.Context, f *media.File) (skip, measured b
 		return false, got.Measured, nil
 	}
 	s.log().Info("skipped size", "message", f.MessageID, "file", f.FileName)
-	return true, got.Measured, s.Cat.SetInbox(ctx, f.MessageID, stateSkipped, 0, f.DocID)
+	return true, got.Measured, s.setInbox(ctx, f.MessageID, stateSkipped, f.DocID)
 }
 
 // sift drops unwanted sizes from the files that were queued before the list was set or changed. It

@@ -47,6 +47,9 @@ type Manager struct {
 	defaults  Pace
 	log       *slog.Logger
 	journal   actlog.Journal
+	// TurnedDown reports a library channel message the library rejected or skipped. Such a file
+	// does not count as being there. Nil counts every message without a rejected line.
+	TurnedDown func(ctx context.Context, messageID int) bool
 
 	mu       sync.Mutex
 	root     context.Context

@@ -71,6 +71,9 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 		if len(post.Links) == 0 {
 			continue
 		}
+		if s.refusedTooOften(ctx, tag) {
+			return false, false
+		}
 		if st, _ := s.seenState(ctx, tag); st == catalog.SeenDone {
 			return true, false
 		}
@@ -98,6 +101,9 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 			}
 			var keep []tguser.Post
 			for _, p := range got {
+				if s.refused(ctx, p.DocID) {
+					continue
+				}
 				file := tguser.SearchHit{
 					MessageID: p.ID, Caption: p.Caption, Name: p.Name, Size: p.Size,
 					Video: true, Duration: int(p.Duration.Seconds()),
@@ -127,6 +133,11 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 				continue
 			}
 			s.markSeen(ctx, tag, catalog.SeenDone)
+			docs := make([]int64, len(keep))
+			for i, p := range keep {
+				docs[i] = p.DocID
+			}
+			s.noteCopy(ctx, q, tag, docs...)
 			*copied++
 			s.scanLibrary()
 			if s.Log != nil {

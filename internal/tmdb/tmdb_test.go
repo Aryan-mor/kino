@@ -142,3 +142,28 @@ func TestDefaultAPIKeyFallbackAndOverride(t *testing.T) {
 		t.Fatalf("unexpected api_key sequence (count=%d)", len(seen))
 	}
 }
+
+func TestMetaUsesTheYearToChooseBetweenFilms(t *testing.T) {
+	c := client(t, map[string]string{
+		"/search/movie": `{"results":[
+			{"id":1,"title":"Ebenezer","release_date":"1998-11-25"},
+			{"id":2,"title":"Ebenezer","release_date":"2026-11-11"},
+			{"id":4,"title":"Solo","release_date":"2010-01-01"}]}`,
+		"/movie/2": `{"id":2,"title":"Ebenezer"}`,
+		"/movie/4": `{"id":4,"title":"Solo"}`,
+	})
+	for _, tc := range []struct {
+		title string
+		year  int
+		id    int
+	}{
+		{"Ebenezer", 2026, 2},
+		{"Ebenezer", 0, 0},
+		{"Solo", 1999, 4}, // a wrong year does not lose a unique title
+	} {
+		id, _, ok, err := c.Meta(context.Background(), tc.title, tc.year, false)
+		if err != nil || id != tc.id || ok != (tc.id != 0) {
+			t.Errorf("Meta(%q, %d) = %d, %v, %v", tc.title, tc.year, id, ok, err)
+		}
+	}
+}

@@ -32,7 +32,7 @@ import (
 // startSearch looks up wanted titles on Telegram and copies a file that passes verification. It
 // stays quiet until Seerr has a request, or trending is on, and the switch is on.
 func startSearch(cfg config.Config, envPath string, cat *catalog.Catalog, sources *tgsource.Service, users *tguser.Manager, idx *hashindex.Client, news *newsfeed.Service, asked *requestQueue, log *slog.Logger) *tgsearch.Service {
-	svc := &tgsearch.Service{LibraryChannel: cfg.ChannelID, Log: log, On: tgsearch.Switch(envPath)}
+	svc := &tgsearch.Service{LibraryChannel: cfg.ChannelID, Log: log, On: tgsearch.Switch(envPath), Refusals: make(chan int64, 64)}
 	if users != nil {
 		svc.TG = users
 		// With the hashtag index on, requests and trending ask it first.

@@ -98,6 +98,7 @@ type Store interface {
 	MarkSeenTag(ctx context.Context, tag, state string) error
 	SeenAt(ctx context.Context, tag string) (time.Time, error)
 	ForgetTag(ctx context.Context, tag string, until time.Time) error
+	DocRefused(ctx context.Context, docID int64) (bool, error)
 	DiscoveredCount(ctx context.Context) (int, error)
 	StateValue(ctx context.Context, key string) (string, error)
 	SetStateValue(ctx context.Context, key, value string) error
@@ -160,6 +161,8 @@ type Service struct {
 	// Announced brings a title new files were just announced for. It is searched now, and what was
 	// copied before stays known. Nil leaves it to the schedule.
 	Announced <-chan Query
+	// Refusals brings the copied documents the library turned down. See FileRefused.
+	Refusals chan int64
 	// Report tells how the search for a request goes. It may be nil.
 	Report         func(ctx context.Context, q Query, o Outcome)
 	LibraryChannel int64
@@ -199,6 +202,8 @@ type Service struct {
 	sched      map[string]string
 	trust      map[string]catalog.Trust
 	backoffTil time.Time
+	// sawRefused is set when the title being searched had a file the library turned down.
+	sawRefused bool
 }
 
 func (s *Service) now() time.Time {
@@ -263,6 +268,9 @@ func (s *Service) Run(ctx context.Context) {
 			s.rushRequests(ctx, seen)
 		case q := <-s.Announced:
 			s.takeAnnounced(ctx, q, seen)
+			s.rushRequests(ctx, seen)
+		case docID := <-s.Refusals:
+			s.dropCopy(ctx, docID, seen)
 			s.rushRequests(ctx, seen)
 		case <-hold.Changed():
 			if !timer.Stop() {
@@ -491,7 +499,11 @@ func (s *Service) searchAll(ctx context.Context, queries []Query) []string {
 			continue
 		}
 		s.report(ctx, q, Searching)
+		s.sawRefused = false
 		outcome, notes := s.searchOne(ctx, q, &searches, &copied)
+		if outcome == Missing && s.sawRefused {
+			outcome = Unusable
+		}
 		if outcome != Stopped {
 			s.noteSearched(ctx, q, outcome)
 			handled = append(handled, q.Text())
@@ -536,6 +548,8 @@ const (
 	Missing
 	// Stopped means Telegram did not let the search finish. It starts again later.
 	Stopped
+	// Unusable means the only files found were ones the library turned down.
+	Unusable
 )
 
 func (s *Service) report(ctx context.Context, q Query, o Outcome) {
@@ -677,6 +691,7 @@ func (s *Service) handle(ctx context.Context, q Query, hits []tguser.SearchHit, 
 	lim := s.Limits.withDefaults()
 	skip := map[string]bool{}
 	rejected := map[string]bool{}
+	hits = s.withoutRefused(ctx, q, hits)
 	for *copied < 3 {
 		hit, tag, found := s.choose(ctx, q, hits, skip, rejected)
 		if !found {
@@ -691,6 +706,10 @@ func (s *Service) handle(ctx context.Context, q Query, hits []tguser.SearchHit, 
 		if st, _ := s.seenState(ctx, naming.BaseTag(tag)); !q.Movie && st == catalog.SeenDone {
 			skip[tag] = true
 			have = have || s.onItsWay(ctx, naming.BaseTag(tag))
+			continue
+		}
+		if s.refusedTooOften(ctx, tag) {
+			skip[tag] = true
 			continue
 		}
 		ready, err := s.TG.InReady(ctx, naming.BaseTag(tag))
@@ -725,6 +744,7 @@ func (s *Service) handle(ctx context.Context, q Query, hits []tguser.SearchHit, 
 		}
 		skip[tag] = true
 		s.markSeen(ctx, tag, catalog.SeenDone)
+		s.noteCopy(ctx, q, tag, hit.DocID)
 		*copied++
 		s.scanLibrary()
 		s.reward(ctx, hit, v, lim)

@@ -17,6 +17,7 @@ import (
 	"github.com/gotd/td/tg"
 
 	"github.com/Aryan-mor/kino/internal/naming"
+	"github.com/Aryan-mor/kino/internal/sign"
 )
 
 // ErrBusy means the account is already sending another file. The caller tries again later.
@@ -182,14 +183,13 @@ func (m *Manager) InReady(ctx context.Context, tag string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if query == tag && n > 0 {
-		return true, nil
+	// Anything but a lookup hashtag cannot be checked in the text, so a hit is enough.
+	if naming.BaseTag(query) == "" {
+		return n > 0, nil
 	}
+	// A hit that does not spell the hashtag out is not this title.
 	if captionsHold(query, texts) {
 		return true, nil
-	}
-	if naming.BaseTag(query) == "" {
-		return false, nil
 	}
 	// The bare hashtag was not in the channel. A copy with a language suffix is a different
 	// hashtag, so ask for the base plus the mark that starts that suffix.
@@ -221,21 +221,34 @@ func (m *Manager) searchReady(ctx context.Context, query string, limit int) (int
 		if err != nil {
 			return nil, err
 		}
-		msgs := searchMessages(res)
-		hit := readyHit{n: len(msgs)}
-		for _, raw := range msgs {
-			msg, ok := raw.(*tg.Message)
-			if ok {
-				hit.texts = append(hit.texts, msg.Message)
-			}
-		}
-		return hit, nil
+		return m.inLibrary(ctx, searchMessages(res)), nil
 	})
 	if err != nil {
 		return 0, nil, err
 	}
 	hit, _ := val.(readyHit)
 	return hit.n, hit.texts, nil
+}
+
+// inLibrary counts the found messages that are files the library has or may still take.
+func (m *Manager) inLibrary(ctx context.Context, msgs []tg.MessageClass) readyHit {
+	var hit readyHit
+	for _, raw := range msgs {
+		msg, ok := raw.(*tg.Message)
+		if !ok {
+			hit.n++
+			continue
+		}
+		if h, _ := sign.SplitHeader(msg.Message); h.Status == sign.StatusRejected {
+			continue
+		}
+		if m.TurnedDown != nil && m.TurnedDown(ctx, msg.ID) {
+			continue
+		}
+		hit.n++
+		hit.texts = append(hit.texts, msg.Message)
+	}
+	return hit
 }
 
 // captionsHold reports whether one of the captions is this title in any language.

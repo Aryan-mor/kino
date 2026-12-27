@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/Aryan-mor/kino/internal/naming"
@@ -23,12 +24,17 @@ func (i Identifier) Movie(ctx context.Context, title string) (int, bool, error) 
 }
 
 // MovieMeta returns the TMDB id and the IMDb id of that same result.
-func (i Identifier) MovieMeta(ctx context.Context, title string) (tmdb int, imdb string, ok bool, err error) {
+// year, when not zero, picks between films that share the title.
+func (i Identifier) MovieMeta(ctx context.Context, title string, year int) (tmdb int, imdb string, ok bool, err error) {
 	results, err := i.Client.SearchMovie(ctx, title)
 	if err != nil {
 		return 0, "", false, err
 	}
-	return pickMeta(title, results)
+	tmdb, imdb, ok, err = pickMeta(title, results)
+	if err != nil || ok || year == 0 {
+		return tmdb, imdb, ok, err
+	}
+	return pickMeta(title, slices.DeleteFunc(results, func(r SearchResult) bool { return r.Year != year }))
 }
 
 // Series returns the TMDB id when exactly one series carries the title.

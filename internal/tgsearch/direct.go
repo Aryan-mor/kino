@@ -162,6 +162,9 @@ func (s *Service) takeFile(ctx context.Context, q Query, hits []tguser.SearchHit
 				continue
 			}
 		}
+		if s.refused(ctx, hit.DocID) || s.refusedTooOften(ctx, tag) {
+			continue
+		}
 		st, _ := s.seenState(ctx, tag)
 		held := st == catalog.SeenDone
 		if held && q.Had != nil && !s.onItsWay(ctx, tag) {
@@ -215,6 +218,7 @@ func (s *Service) takeFile(ctx context.Context, q Query, hits []tguser.SearchHit
 			continue
 		}
 		s.markSeen(ctx, tag, catalog.SeenDone)
+		s.noteCopy(ctx, q, tag, hit.DocID)
 		*copied++
 		s.scanLibrary()
 		if s.Log != nil {

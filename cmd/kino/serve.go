@@ -347,6 +347,9 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 		creds = own.credentials()
 	}
 	users := startUsers(ctx, cfg, log)
+	if users != nil {
+		users.TurnedDown = cat.InboxRefused
+	}
 	if journal != nil && users != nil {
 		users.SetJournal(journal)
 	}
@@ -387,6 +390,9 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 	// the panel shows what went wrong.
 	hub := newGroupHub(ctx, log, cfg.SignedLibrary, func(ctx context.Context) (*intake.Service, error) {
 		svc, err := openGroup(ctx, cfg, envPath, pool, cat, users, sources, news, lib, log)
+		if svc != nil {
+			svc.Refused = search.FileRefused
+		}
 		if svc != nil && own != nil {
 			svc.Extracts = func(f media.File) bool { return own.rules.Wants(rules.ExtractSubtitles, f) }
 		}
@@ -1277,11 +1283,11 @@ func openGroup(ctx context.Context, cfg config.Config, envPath string, pool *tgp
 	}
 	if cfg.JellyfinEnabled() {
 		ident := jellyfin.Identifier{Client: jellyfin.New(cfg.JellyfinURL, cfg.JellyfinAPIKey)}
-		svc.Identify = func(ctx context.Context, title string, episode bool) (int, string, bool, error) {
+		svc.Identify = func(ctx context.Context, title string, year int, episode bool) (int, string, bool, error) {
 			if episode {
 				return ident.SeriesMeta(ctx, title)
 			}
-			return ident.MovieMeta(ctx, title)
+			return ident.MovieMeta(ctx, title, year)
 		}
 	} else if titles := titleLookup(cfg); titles != nil {
 		svc.Identify = titles.Meta

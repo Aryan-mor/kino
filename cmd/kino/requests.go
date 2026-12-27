@@ -145,6 +145,8 @@ func requestState(o tgsearch.Outcome) (seerrapi.Status, string) {
 		return seerrapi.Searching, "Already in the channel. It is being added to the library"
 	case tgsearch.Missing:
 		return seerrapi.Failed, "Not found on Telegram. Kino looks again later"
+	case tgsearch.Unusable:
+		return seerrapi.Failed, "Found on Telegram, but the library could not add the file. Kino looks again later"
 	default:
 		return seerrapi.Pending, "The search was interrupted. Kino tries again soon"
 	}

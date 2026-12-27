@@ -134,6 +134,9 @@ func Parse(fileName, caption string) Parsed {
 			p.Number = 0
 		}
 	}
+	if p.TMDBID == 0 {
+		applyTag(&p, caption)
+	}
 	// A signed library line wins over the file name. Old captions have none, so they
 	// keep the result above.
 	if meta, ok := sign.ParseCaption(caption); ok {
@@ -142,10 +145,35 @@ func Parse(fileName, caption string) Parsed {
 	return p
 }
 
+// applyTag reads the title from the lookup hashtag the search finds files by. Tags that name
+// different films or episodes say nothing.
+func applyTag(p *Parsed, caption string) {
+	base := ""
+	for _, tag := range TagsIn(caption) {
+		got := BaseTag(tag)
+		if base != "" && got != base {
+			return
+		}
+		base = got
+	}
+	// "#tm_m_<id>" or "#tm_tv_<id>_<season>_<episode>".
+	parts := strings.Split(base, "_")
+	if len(parts) < 3 {
+		return
+	}
+	p.TMDBID, _ = strconv.Atoi(parts[2])
+	p.Episode, p.Season, p.Number = len(parts) == 5, 0, 0
+	if p.Episode {
+		p.Season, _ = strconv.Atoi(parts[3])
+		p.Number, _ = strconv.Atoi(parts[4])
+	}
+}
+
 // HintReady reports whether text names a film, or one episode, by a TMDB link or id.
 // A link to a whole series, with no season and episode, is not enough to index one file.
 func HintReady(text string) bool {
-	if Parse("", text).TMDBID <= 0 {
+	// A hashtag alone is not a hint: a reply to an accepted file is deleted.
+	if tmdbID(text) <= 0 {
 		return false
 	}
 	ref := tmdbPage(text)
