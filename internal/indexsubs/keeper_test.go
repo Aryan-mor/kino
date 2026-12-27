@@ -18,11 +18,11 @@ type fakeBots struct {
 	away bool
 }
 
-func (f *fakeBots) ReadyBotID() int64 {
+func (f *fakeBots) ReadyBotIDs() []int64 {
 	if f.away {
-		return 6
+		return []int64{6}
 	}
-	return 5
+	return []int64{5, 6}
 }
 
 func (f *fakeBots) BotReady(id int64) bool { return !f.away || id != 5 }
@@ -111,5 +111,46 @@ func TestSubscriptionsFollowWhatIsWanted(t *testing.T) {
 	sync()
 	if len(bots.sent) != 2 || k.load(ctx).Bot != 6 {
 		t.Fatalf("sent %q, bot %d", bots.sent, k.load(ctx).Bot)
+	}
+
+	var heard []string
+	k.Hear = func(text string) { heard = append(heard, text) }
+	k.hearAs(5, "old")
+	k.hearAs(6, "new")
+	if fmt.Sprint(heard) != "[new]" {
+		t.Fatalf("heard %q", heard)
+	}
+
+	// Once the old bot is back, what it still holds is dropped.
+	bots.sent, bots.away = nil, false
+	sync()
+	if fmt.Sprint(bots.sent) != "[-1 -8]" || len(k.load(ctx).Left) != 0 || k.load(ctx).Bot != 6 {
+		t.Fatalf("sent %q, record %+v", bots.sent, k.load(ctx))
+	}
+}
+
+func TestARefusedBotHandsOver(t *testing.T) {
+	ctx := context.Background()
+	var asked []int64
+	k := &Keeper{
+		Index: "index", Key: "subs", Bots: &fakeBots{}, State: memState{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Wanted: func(context.Context) ([]string, error) { return []string{"1"}, nil },
+		Subscribe: func(_ context.Context, tg Talker, _ string) error {
+			id := tg.(asBot).id
+			asked = append(asked, id)
+			if id == 5 {
+				return errors.New("rpc error: USER_BOT_TO_BOT_DISABLED")
+			}
+			return nil
+		},
+	}
+	if err := k.sync(ctx); err == nil {
+		t.Fatal("the refusal was lost")
+	}
+	if err := k.sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(asked) != "[5 6]" || k.load(ctx).Bot != 6 {
+		t.Fatalf("asked %v, bot %d", asked, k.load(ctx).Bot)
 	}
 }

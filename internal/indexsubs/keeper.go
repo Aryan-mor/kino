@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/Aryan-mor/kino/internal/hold"
+	"github.com/Aryan-mor/kino/internal/indextalk"
 )
 
 const (
@@ -30,7 +32,7 @@ type Talker interface {
 // Bots are the library bots. A subscription belongs to the bot that asked for it, so one bot does
 // all of it. *tgpool.Pool is one.
 type Bots interface {
-	ReadyBotID() int64
+	ReadyBotIDs() []int64
 	BotReady(botID int64) bool
 	BotUserID(ctx context.Context, botID int64, username string) (int64, error)
 	TalkToBotAs(ctx context.Context, botID int64, username, text string, wait time.Duration) (string, error)
@@ -68,6 +70,8 @@ type Keeper struct {
 
 	// away counts the rounds the subscribing bot was not connected.
 	away int
+	// refused are the bots Telegram did not let write to the index.
+	refused map[int64]bool
 }
 
 // record is what the index holds for this installation.
@@ -79,13 +83,36 @@ type record struct {
 	Bot     int64  `json:"bot"`
 	// Patterns are the hashtags or tags that were subscribed to.
 	Patterns []string `json:"patterns"`
+	// Left is what replaced bots are still subscribed to, by bot.
+	Left map[int64][]string `json:"left,omitempty"`
+}
+
+// movedTo hands the subscribing over to another bot. What the old one holds is kept to be
+// dropped, and what the new one still holds from before is its own again.
+func (r record) movedTo(bot int64) record {
+	left := maps.Clone(r.Left)
+	if left == nil {
+		left = map[int64][]string{}
+	}
+	if r.Bot != 0 && len(r.Patterns) > 0 {
+		left[r.Bot] = r.Patterns
+	}
+	r.Bot, r.Patterns = bot, left[bot]
+	delete(left, bot)
+	r.Left = left
+	return r
 }
 
 // Listen hears the announcements for what was subscribed before. Call it before the bots listen,
 // or what arrived while the program was off is taken for what a person wrote.
 func (k *Keeper) Listen(ctx context.Context) {
-	if r := k.load(ctx); r.Bot != 0 {
-		if err := k.listen(r); err != nil {
+	r := k.load(ctx)
+	if r.Bot == 0 {
+		return
+	}
+	// A replaced bot is heard too, so that its announcements are not taken for answers.
+	for _, bot := range append(slices.Collect(maps.Keys(r.Left)), r.Bot) {
+		if err := k.listen(bot, r.IndexID); err != nil {
 			k.Log.Warn("cannot hear an index", "index", k.Index, "err", err)
 		}
 	}
@@ -112,9 +139,17 @@ func (k *Keeper) Run(ctx context.Context) {
 	}
 }
 
-func (k *Keeper) listen(r record) error {
-	// Hearing can read the catalog, which must not hold up the bot's updates.
-	return k.Bots.OnNotice(r.Bot, r.IndexID, k.Prefix, func(text string) { go k.Hear(text) })
+func (k *Keeper) listen(bot, indexID int64) error {
+	// Hearing reads the catalog, which must not hold up the bot's updates.
+	return k.Bots.OnNotice(bot, indexID, k.Prefix, func(text string) { go k.hearAs(bot, text) })
+}
+
+// hearAs reads an announcement sent to a bot. A replaced bot is announced to until it is
+// unsubscribed, which the subscribing one already hears.
+func (k *Keeper) hearAs(bot int64, text string) {
+	if k.load(context.Background()).Bot == bot {
+		k.Hear(text)
+	}
 }
 
 // gone reports that the subscribing bot stayed away too long while another one is ready. What it
@@ -125,7 +160,22 @@ func (k *Keeper) gone(botID int64) bool {
 		return false
 	}
 	k.away++
-	return k.away > movedAfter && k.Bots.ReadyBotID() != 0
+	return k.away > movedAfter && k.ready() != 0
+}
+
+// ready is a connected bot that was not refused, or 0. Once all of them were, they are tried
+// again, because the bot mode may have been turned on since.
+func (k *Keeper) ready() int64 {
+	ids := k.Bots.ReadyBotIDs()
+	for _, id := range ids {
+		if !k.refused[id] {
+			return id
+		}
+	}
+	if len(ids) > 0 {
+		clear(k.refused)
+	}
+	return 0
 }
 
 // sync drops the subscriptions nobody wants and adds the missing ones, a few at a time.
@@ -135,28 +185,39 @@ func (k *Keeper) sync(ctx context.Context) error {
 		return err
 	}
 	r := k.load(ctx)
-	if r.Bot == 0 || k.listen(r) != nil || k.gone(r.Bot) {
+	if r.Bot == 0 || k.listen(r.Bot, r.IndexID) != nil || k.gone(r.Bot) || k.refused[r.Bot] && k.ready() != 0 {
 		if len(wanted) == 0 {
 			return nil
 		}
-		if r, err = k.choose(ctx); err != nil || r.Bot == 0 {
+		if r, err = k.choose(ctx, r); err != nil || r.Bot == 0 {
 			return err
 		}
 	}
 	if k.Max > 0 {
 		wanted = wanted[:min(len(wanted), k.Max)]
 	}
-	tg := asBot{k.Bots, r.Bot}
-	left, err := k.drop(ctx, tg, &r, wanted)
+	left, err := k.change(ctx, &r, wanted)
 	if err != nil {
+		k.noteRefusal(r.Bot, err)
 		return err
 	}
-	return k.add(ctx, tg, &r, wanted, left)
+	return k.leave(ctx, &r, left)
 }
 
-// choose takes a connected bot to subscribe with. It has nothing subscribed yet.
-func (k *Keeper) choose(ctx context.Context) (record, error) {
-	bot := k.Bots.ReadyBotID()
+// noteRefusal remembers a bot that is not let write to the index.
+func (k *Keeper) noteRefusal(bot int64, err error) {
+	if !indextalk.BotRefused(err) {
+		return
+	}
+	if k.refused == nil {
+		k.refused = map[int64]bool{}
+	}
+	k.refused[bot] = true
+}
+
+// choose takes a connected bot to subscribe with, in place of the one of the record.
+func (k *Keeper) choose(ctx context.Context, old record) (record, error) {
+	bot := k.ready()
 	if bot == 0 {
 		return record{}, nil
 	}
@@ -164,26 +225,63 @@ func (k *Keeper) choose(ctx context.Context) (record, error) {
 	if err != nil {
 		return record{}, fmt.Errorf("find the index bot: %w", err)
 	}
-	r := record{Index: k.Index, IndexID: id, Bot: bot}
-	if err := k.listen(r); err != nil {
+	r := old.movedTo(bot)
+	r.Index, r.IndexID = k.Index, id
+	if err := k.listen(r.Bot, r.IndexID); err != nil {
 		return record{}, err
 	}
 	return r, k.save(ctx, r)
 }
 
-// drop unsubscribes what is not wanted any more, and returns how many changes the round has left.
-func (k *Keeper) drop(ctx context.Context, tg Talker, r *record, wanted []string) (int, error) {
-	left := changesPerRound
-	for _, item := range slices.Clone(r.Patterns) {
-		if left == 0 || slices.Contains(wanted, item) {
+// change brings the subscribing bot up to date, and returns how many changes the round has left.
+func (k *Keeper) change(ctx context.Context, r *record, wanted []string) (int, error) {
+	tg := asBot{k.Bots, r.Bot}
+	left, err := k.drop(ctx, tg, r.Patterns, wanted, changesPerRound, func(rest []string) error {
+		r.Patterns = rest
+		return k.save(ctx, *r)
+	})
+	if err != nil {
+		return 0, err
+	}
+	return k.add(ctx, tg, r, wanted, left)
+}
+
+// leave unsubscribes replaced bots once they are back.
+func (k *Keeper) leave(ctx context.Context, r *record, left int) error {
+	for bot, held := range maps.Clone(r.Left) {
+		if !k.Bots.BotReady(bot) || k.refused[bot] {
+			continue
+		}
+		var err error
+		left, err = k.drop(ctx, asBot{k.Bots, bot}, held, nil, left, func(rest []string) error {
+			if len(rest) == 0 {
+				delete(r.Left, bot)
+			} else {
+				r.Left[bot] = rest
+			}
+			return k.save(ctx, *r)
+		})
+		if err != nil {
+			k.noteRefusal(bot, err)
+			return err
+		}
+	}
+	return nil
+}
+
+// drop unsubscribes what a bot holds and is not to be kept, and returns how many changes are left.
+// dropped is told what the bot still holds after each one.
+func (k *Keeper) drop(ctx context.Context, tg Talker, held, keep []string, left int, dropped func([]string) error) (int, error) {
+	for _, item := range slices.Clone(held) {
+		if left == 0 || slices.Contains(keep, item) {
 			continue
 		}
 		if err := k.Unsubscribe(ctx, tg, item); err != nil {
 			return 0, err
 		}
 		left--
-		r.Patterns = slices.DeleteFunc(r.Patterns, func(p string) bool { return p == item })
-		if err := k.save(ctx, *r); err != nil {
+		held = slices.DeleteFunc(held, func(p string) bool { return p == item })
+		if err := dropped(held); err != nil {
 			return 0, err
 		}
 		k.Log.Info("unsubscribed", "index", k.Index, "from", item)
@@ -192,28 +290,28 @@ func (k *Keeper) drop(ctx context.Context, tg Talker, r *record, wanted []string
 }
 
 // add subscribes to what is wanted and not subscribed yet.
-func (k *Keeper) add(ctx context.Context, tg Talker, r *record, wanted []string, left int) error {
+func (k *Keeper) add(ctx context.Context, tg Talker, r *record, wanted []string, left int) (int, error) {
 	for _, item := range wanted {
 		if left == 0 {
-			return nil
+			break
 		}
 		if slices.Contains(r.Patterns, item) {
 			continue
 		}
 		if err := k.Subscribe(ctx, tg, item); err != nil {
-			return err
+			return 0, err
 		}
 		left--
 		r.Patterns = append(r.Patterns, item)
 		if err := k.save(ctx, *r); err != nil {
-			return err
+			return 0, err
 		}
 		k.Log.Info("subscribed", "index", k.Index, "to", item)
 		if k.Added != nil {
 			k.Added(item)
 		}
 	}
-	return nil
+	return left, nil
 }
 
 // load reads what was subscribed. It is empty for another index, or when nothing can be read.

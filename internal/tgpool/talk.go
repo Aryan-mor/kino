@@ -121,12 +121,17 @@ func answerAfter(ctx context.Context, replies <-chan Private, sent int, wait tim
 	}
 }
 
-// ReadyBotID is the id of a library bot that is connected, or 0.
-func (p *Pool) ReadyBotID() int64 {
-	if b := p.readyBot(); b != nil {
-		return b.id
+// ReadyBotIDs are the library bots that are connected.
+func (p *Pool) ReadyBotIDs() []int64 {
+	var out []int64
+	for _, s := range p.slots {
+		if b, ok := s.w.(*bot); ok {
+			if _, _, err := b.conn(); err == nil {
+				out = append(out, b.id)
+			}
+		}
 	}
-	return 0
+	return out
 }
 
 // BotReady reports that a library bot is connected.

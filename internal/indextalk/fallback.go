@@ -57,8 +57,10 @@ func useAccount(err error) bool {
 	if err == nil {
 		return false
 	}
-	if tgerr.Is(err, "USER_BOT_TO_BOT_DISABLED") || strings.Contains(err.Error(), "USER_BOT_TO_BOT_DISABLED") {
-		return true
-	}
-	return strings.Contains(err.Error(), "no bot is connected")
+	return BotRefused(err) || strings.Contains(err.Error(), "no bot is connected")
+}
+
+// BotRefused reports that Telegram does not let this bot write to other bots.
+func BotRefused(err error) bool {
+	return err != nil && (tgerr.Is(err, "USER_BOT_TO_BOT_DISABLED") || strings.Contains(err.Error(), "USER_BOT_TO_BOT_DISABLED"))
 }
