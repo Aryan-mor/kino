@@ -41,6 +41,8 @@ export const useTrending = (type: MediaType, page: number) =>
       return read(`/panel/discover?${params.toString()}`, discoverSchema);
     },
     placeholderData: keepPreviousData,
+    // A search on Telegram changes what a card says about its request.
+    refetchInterval: 30_000,
   });
 
 /** The seasons of a show, read again each time somebody picks from them. */

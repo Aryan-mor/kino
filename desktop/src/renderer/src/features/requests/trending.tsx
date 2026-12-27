@@ -23,12 +23,20 @@ interface TrendingListProps {
 
 /** One page of what is popular today. */
 export const TrendingList = ({ type, page = 1, limit, onPage }: TrendingListProps) => {
-  const { data, error, isPlaceholderData } = useTrending(type, page);
-  if (error) {
-    return <ErrorNote>{messageOf(error)}</ErrorNote>;
-  }
+  const { data, error, isPlaceholderData, refetch } = useTrending(type, page);
+  // A read that fails later keeps what is already shown.
   if (!data) {
-    return <EmptyNote>{t("Loading")}</EmptyNote>;
+    if (!error) {
+      return <EmptyNote>{t("Loading")}</EmptyNote>;
+    }
+    return (
+      <>
+        <ErrorNote>{messageOf(error)}</ErrorNote>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>
+          {t("Try again")}
+        </Button>
+      </>
+    );
   }
   if (data.items.length === 0) {
     return <EmptyNote>{t("Nothing found")}</EmptyNote>;

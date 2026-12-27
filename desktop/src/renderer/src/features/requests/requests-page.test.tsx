@@ -177,6 +177,26 @@ it("shows six of what is trending, and the rest page by page", async () => {
   expect(service.asked.at(-1)?.path).toBe("/panel/discover?query=&type=movie&list=trending&page=2");
 });
 
+it("reads a trending list again after it failed", async () => {
+  let failing = true;
+  show({
+    [READ_REQUESTS]: () => ({ body: { items: [] } }),
+    [DISCOVER]: (_body, path) => {
+      if (!path.includes("type=movie")) {
+        return { body: { items: [] } };
+      }
+      return failing
+        ? { status: 500, body: { error: "TMDB could not be reached" } }
+        : { body: { items: [{ mediaType: "movie", tmdbId: 11, title: "Hot Film" }] } };
+    },
+  });
+
+  const again = await screen.findByRole("button", { name: "Try again" });
+  failing = false;
+  await userEvent.click(again);
+  expect(await screen.findByRole("heading", { name: "Hot Film" })).toBeDefined();
+});
+
 it("requests a new season of a show and not the ones it has", async () => {
   const found = { mediaType: "tv", tmdbId: 5, title: "New Show", year: 2024, posterPath: "/p.jpg" };
   const items = [
