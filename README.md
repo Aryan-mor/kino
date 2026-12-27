@@ -873,7 +873,7 @@ and erotic titles are dropped unless `TRENDING_ALLOW_ADULT=true`, and only title
 | `TELEGRAM_SEARCH_MAX_DISCOVERED` | 50 | Most channels the search may add (0 = never add) |
 | `TELEGRAM_SEARCH_DENY_AFTER` | 3 | Failed files before a channel or key is denylisted |
 | `HASHTAG_INDEX_BOT` | `tgHashtagIndexBot` | Hashtag index bot. A library bot talks to it. `off` disables it |
-| `CHANNEL_INDEX_BOT` | `tgChannelIndexBot` | Channel index bot. Same switch. Direct and News can auto-add one page a day |
+| `CHANNEL_INDEX_BOT` | `tgChannelIndexBot` | Channel index bot. Same switch. Direct and News can auto-add: one page a day, and the new channels it announces to a library bot |
 | `TRENDING_SEARCH` | false | Search TMDB trending once a day |
 | `TMDB_API_KEY` | empty | Your own TMDB v3 key or v4 read token. Empty uses the built-in key |
 | `TRENDING_ALLOW_ADULT` | false | Let adult-flagged titles through |

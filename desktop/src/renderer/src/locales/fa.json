@@ -392,7 +392,7 @@
   "On the computer where the service runs, open this app, then Settings, Addresses. It shows the address and copies the code.": "روی رایانه‌ای که سرویس اجرا می‌شود این برنامه را باز کنید و به «تنظیمات» و بعد «آدرس‌ها» بروید. آدرس را نشان می‌دهد و کد را کپی می‌کند.",
   "On the way": "در راه",
   "On. The first check starts now.": "روشن اولین بررسی هم اکنون شروع می شود.",
-  "Once a day one page is asked from the channel index. A channel is added when a recent post looks useful. The signed-in account only opens the channel to check.": "روزی یک بار یک صفحه از فهرست کانال‌ها گرفته می‌شود. اگر پست تازه‌ای مفید باشد، کانال اضافه می‌شود. حساب واردشده فقط برای بررسی کانال را باز می‌کند.",
+  "Once a day one page is asked from the channel index, and a new channel the index announces is checked as it comes. A channel is added when a recent post looks useful. The signed-in account only opens the channel to check.": "روزی یک بار یک صفحه از فهرست کانال‌ها گرفته می‌شود، و کانال تازه‌ای که فهرست خبر دهد همان موقع بررسی می‌شود. اگر پست تازه‌ای مفید باشد، کانال اضافه می‌شود. حساب واردشده فقط برای بررسی کانال را باز می‌کند.",
   "One folder for the cache, the database and the library. Pick a drive with enough free space.": "یک پوشه برای حافظهٔ نهان، پایگاه داده و کتابخانه. درایوی با فضای خالی کافی انتخاب کنید.",
   "One step is left: this account needs its own bots. They replace the ones in use now. Do not sign out the other account before this is done.": "یک قدم مانده: این حساب ربات‌های خودش را لازم دارد. آن‌ها جای ربات‌های فعلی را می‌گیرند. تا پایان این کار از حساب دیگر خارج نشوید.",
   "One token per line": "هر خط یک توکن",

@@ -392,7 +392,7 @@
   "On the computer where the service runs, open this app, then Settings, Addresses. It shows the address and copies the code.": "Hizmetin çalıştığı bilgisayarda bu uygulamayı, ardından Ayarlar, Adresler ekranını açın. Adresi gösterir ve kodu kopyalar.",
   "On the way": "Yolda",
   "On. The first check starts now.": "Açık. İlk kontrol şimdi başlıyor.",
-  "Once a day one page is asked from the channel index. A channel is added when a recent post looks useful. The signed-in account only opens the channel to check.": "Günde bir kez kanal dizininden bir sayfa istenir. Yeni bir gönderi yararlı görünürse kanal eklenir. Oturum açmış hesap kanalı yalnızca denetlemek için açar.",
+  "Once a day one page is asked from the channel index, and a new channel the index announces is checked as it comes. A channel is added when a recent post looks useful. The signed-in account only opens the channel to check.": "Günde bir kez kanal dizininden bir sayfa istenir; dizinin duyurduğu yeni bir kanal da hemen denetlenir. Yeni bir gönderi yararlı görünürse kanal eklenir. Oturum açmış hesap kanalı yalnızca denetlemek için açar.",
   "One folder for the cache, the database and the library. Pick a drive with enough free space.": "Önbellek, veritabanı ve kütüphane için tek bir klasör. Yeterli boş yeri olan bir sürücü seçin.",
   "One step is left: this account needs its own bots. They replace the ones in use now. Do not sign out the other account before this is done.": "Tek adım kaldı: bu hesabın kendi botlarına ihtiyacı var. Şimdikilerin yerini alırlar. Bu bitmeden diğer hesabın oturumunu kapatma.",
   "One token per line": "Her satıra bir token",
