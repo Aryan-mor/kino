@@ -75,11 +75,13 @@ func (s *stubTMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	extra, extraOK := s.pages[r.URL.Path]
 	s.mu.Unlock()
 	routes := map[string]string{
-		"/discover/movie":   listJSON(matrixJSON, inceptionJSON),
-		"/discover/tv":      listJSON(someShowJSON, newShowJSON),
-		"/trending/all/day": listJSON(matrixJSON, personJSON, someShowJSON),
-		"/search/multi":     listJSON(inceptionJSON, personJSON, newShowJSON),
-		"/movie/603":        matrixJSON, "/movie/27205": inceptionJSON, "/tv/500": someShowJSON, "/tv/700": newShowJSON,
+		"/discover/movie":     listJSON(matrixJSON, inceptionJSON),
+		"/discover/tv":        listJSON(someShowJSON, newShowJSON),
+		"/trending/all/day":   listJSON(matrixJSON, personJSON, someShowJSON),
+		"/trending/movie/day": listJSON(inceptionJSON),
+		"/trending/tv/day":    listJSON(newShowJSON),
+		"/search/multi":       listJSON(inceptionJSON, personJSON, newShowJSON),
+		"/movie/603":          matrixJSON, "/movie/27205": inceptionJSON, "/tv/500": someShowJSON, "/tv/700": newShowJSON,
 		"/tv/500/season/1": `{"name":"Season One","episodes":[{"episode_number":1,"name":"Pilot","still_path":"/still.jpg"}]}`,
 	}
 	body, ok := routes[r.URL.Path]

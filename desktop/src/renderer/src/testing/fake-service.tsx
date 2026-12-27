@@ -4,7 +4,7 @@ import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
 
-type Answer = (body: unknown) => { status?: number; body: unknown };
+type Answer = (body: unknown, path: string) => { status?: number; body: unknown };
 
 const notUsed = () => Promise.reject(new Error("This test does not expect it."));
 
@@ -20,7 +20,7 @@ export const fakeService = (
     request: (wanted) => {
       asked.push(wanted);
       const [path = ""] = wanted.path.split("?");
-      const answer = answers[`${wanted.method} ${path}`]?.(wanted.body);
+      const answer = answers[`${wanted.method} ${path}`]?.(wanted.body, wanted.path);
       return Promise.resolve({ status: answer?.status ?? 200, body: answer?.body ?? {} });
     },
     useRemote: notUsed,

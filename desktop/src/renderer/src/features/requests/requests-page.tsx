@@ -3,6 +3,7 @@ import { BuiltInOnly } from "@/features/service/built-in-only";
 import { t } from "@/lib/i18n";
 import { Discover } from "./discover";
 import { RequestList } from "./request-list";
+import { Trending } from "./trending";
 
 /** What people asked for, from this app or from a player. */
 export const RequestsPage = () => (
@@ -15,6 +16,7 @@ export const RequestsPage = () => (
         <>
           <Discover tmdbConfigured={tmdbConfigured} />
           <RequestList />
+          {tmdbConfigured && <Trending />}
         </>
       )}
     </BuiltInOnly>

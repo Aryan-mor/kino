@@ -86,6 +86,16 @@ func (c *Client) Trending(ctx context.Context, v View) (Page, error) {
 	return c.list(ctx, "/trending/all/day", "", v.values())
 }
 
+// TrendingMovies lists the films of the day.
+func (c *Client) TrendingMovies(ctx context.Context, v View) (Page, error) {
+	return c.list(ctx, "/trending/movie/day", KindMovie, v.values())
+}
+
+// TrendingTV lists the series of the day.
+func (c *Client) TrendingTV(ctx context.Context, v View) (Page, error) {
+	return c.list(ctx, "/trending/tv/day", KindTV, v.values())
+}
+
 // Search looks for films and series by name.
 func (c *Client) Search(ctx context.Context, text string, v View) (Page, error) {
 	if text = strings.TrimSpace(text); text == "" {

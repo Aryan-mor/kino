@@ -1,9 +1,11 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConfirmHost } from "@/components/confirm";
 import { fakeResizeObserver, fakeService, renderWithQueries } from "@/testing/fake-service";
 import { RequestsPage } from "./requests-page";
+import { TrendingPage } from "./trending-page";
 
 const READ_INFO = "GET /panel/kino-info";
 const READ_REQUESTS = "GET /panel/requests";
@@ -23,6 +25,13 @@ const INFO = {
   cache: {},
 };
 
+const isTrending = (path: string) => path.includes("list=trending");
+
+/** Answers a search with these titles, and lists nothing as trending. */
+const searched = (items: object[]) => (_body: unknown, path: string) => ({
+  body: { items: isTrending(path) ? [] : items, page: 1, pages: 1 },
+});
+
 const request = (id: number, title: string, status: string) => ({
   id,
   mediaType: "movie",
@@ -37,10 +46,13 @@ const request = (id: number, title: string, status: string) => ({
 const show = (answers: Parameters<typeof fakeService>[0], info: object = INFO) => {
   const service = fakeService({ [READ_INFO]: () => ({ body: info }), ...answers });
   renderWithQueries(
-    <>
-      <RequestsPage />
+    <MemoryRouter initialEntries={["/requests"]}>
+      <Routes>
+        <Route path="/requests" element={<RequestsPage />} />
+        <Route path="/requests/trending/:type" element={<TrendingPage />} />
+      </Routes>
       <ConfirmHost />
-    </>,
+    </MemoryRouter>,
   );
   return service;
 };
@@ -113,16 +125,76 @@ it("searches for a title and requests it with the keys the service reads", async
   const owned = { mediaType: "movie", tmdbId: 6, title: "Owned Film", inLibrary: true };
   const service = show({
     [READ_REQUESTS]: () => ({ body: { items: [] } }),
-    [DISCOVER]: () => ({ body: { items: [found, owned], page: 1, pages: 1 } }),
+    [DISCOVER]: searched([found, owned]),
   });
 
   await userEvent.type(await screen.findByLabelText("Search for a film or series"), "new & #1");
   await userEvent.click(await screen.findByRole("button", { name: "Request New Film" }));
 
   expect(service.sentTo("/panel/requests")).toEqual([found]);
-  expect(screen.queryByRole("button", { name: "Request Owned Film" })).toBeNull();
-  const searches = service.asked.filter(({ path }) => path.startsWith("/panel/discover"));
+  const ownedButton = screen.getByRole("button", { name: "Request Owned Film" });
+  expect(ownedButton.hasAttribute("disabled")).toBe(true);
+  const searches = service.asked.filter(
+    ({ path }) => path.startsWith("/panel/discover") && !isTrending(path),
+  );
   expect(searches[0]?.path).toBe("/panel/discover?query=new+%26+%231&type=all&page=1");
+});
+
+it("lists what is trending, films before series", async () => {
+  const film = { mediaType: "movie", tmdbId: 11, title: "Hot Film" };
+  const series = { mediaType: "tv", tmdbId: 12, title: "Hot Series" };
+  show({
+    [READ_REQUESTS]: () => ({ body: { items: [] } }),
+    [DISCOVER]: (_body, path) => ({
+      body: { items: [path.includes("type=movie") ? film : series] },
+    }),
+  });
+
+  expect(await screen.findByRole("button", { name: "Request Hot Film" })).toBeDefined();
+  expect(await screen.findByRole("button", { name: "Request Hot Series" })).toBeDefined();
+  const titles = screen.getAllByRole("heading", { level: 3 }).map((title) => title.textContent);
+  expect(titles).toEqual(["Hot Film", "Hot Series"]);
+});
+
+it("shows six of what is trending, and the rest page by page", async () => {
+  const films = Array.from({ length: 8 }, (_, i) => ({
+    mediaType: "movie",
+    tmdbId: i + 1,
+    title: `Hot ${String(i + 1)}`,
+  }));
+  const service = show({
+    [READ_REQUESTS]: () => ({ body: { items: [] } }),
+    [DISCOVER]: (_body, path) => ({
+      body: { items: path.includes("type=movie") ? films : [], page: 1, pages: 2 },
+    }),
+  });
+
+  expect(await screen.findByRole("heading", { name: "Hot 6" })).toBeDefined();
+  expect(screen.queryByRole("heading", { name: "Hot 7" })).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: "See more: Trending films" }));
+  expect(await screen.findByRole("heading", { name: "Hot 8" })).toBeDefined();
+  await userEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(service.asked.at(-1)?.path).toBe("/panel/discover?query=&type=movie&list=trending&page=2");
+});
+
+it("reads a trending list again after it failed", async () => {
+  let failing = true;
+  show({
+    [READ_REQUESTS]: () => ({ body: { items: [] } }),
+    [DISCOVER]: (_body, path) => {
+      if (!path.includes("type=movie")) {
+        return { body: { items: [] } };
+      }
+      return failing
+        ? { status: 500, body: { error: "TMDB could not be reached" } }
+        : { body: { items: [{ mediaType: "movie", tmdbId: 11, title: "Hot Film" }] } };
+    },
+  });
+
+  const again = await screen.findByRole("button", { name: "Try again" });
+  failing = false;
+  await userEvent.click(again);
+  expect(await screen.findByRole("heading", { name: "Hot Film" })).toBeDefined();
 });
 
 it("requests a new season of a show and not the ones it has", async () => {
@@ -133,9 +205,9 @@ it("requests a new season of a show and not the ones it has", async () => {
   ];
   const service = show({
     [READ_REQUESTS]: () => ({ body: { items: [] } }),
-    [DISCOVER]: () => ({
-      body: { items: [{ ...found, inLibrary: true, requestStatus: "available", newSeason: true }] },
-    }),
+    [DISCOVER]: searched([
+      { ...found, inLibrary: true, requestStatus: "available", newSeason: true },
+    ]),
     [SEASONS]: () => ({ body: { items, requested: true, future: false } }),
   });
 
