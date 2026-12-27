@@ -12,12 +12,20 @@ import (
 )
 
 type fakeBots struct {
-	sent   []string
-	notice func(string)
-	gone   bool
+	sent []string
+	gone bool
+	// away is bot 5 not being connected, with bot 6 ready.
+	away bool
 }
 
-func (f *fakeBots) ReadyBotID() int64 { return 5 }
+func (f *fakeBots) ReadyBotID() int64 {
+	if f.away {
+		return 6
+	}
+	return 5
+}
+
+func (f *fakeBots) BotReady(id int64) bool { return !f.away || id != 5 }
 
 func (f *fakeBots) BotUserID(context.Context, int64, string) (int64, error) { return 77, nil }
 
@@ -29,11 +37,10 @@ func (f *fakeBots) TalkToBotAs(_ context.Context, _ int64, _, text string, _ tim
 	return "subscribed to x", nil
 }
 
-func (f *fakeBots) OnNotice(_, _ int64, _ string, fn func(string)) error {
+func (f *fakeBots) OnNotice(int64, int64, string, func(string)) error {
 	if f.gone {
 		return errors.New("that bot is not listed")
 	}
-	f.notice = fn
 	return nil
 }
 
@@ -79,7 +86,7 @@ func TestSubscriptionsFollowWhatIsWanted(t *testing.T) {
 	}
 
 	told = nil
-	bots.notice(NoticePrefix + "\nhttps://t.me/a/1 video #tm_tv_1_1_1_en\nhttps://t.me/a/2 video #tm_tv_1_1_2\n" +
+	w.hear(NoticePrefix + "\nhttps://t.me/a/1 video #tm_tv_1_1_1_en\nhttps://t.me/a/2 video #tm_tv_1_1_2\n" +
 		"https://t.me/a/3 video #tm_m_603_fa\nhttps://t.me/Mine/4 video #tm_tv_9_1_1")
 	if fmt.Sprint(told) != "[{1 false} {603 true}]" {
 		t.Fatalf("told %v", told)
@@ -93,5 +100,16 @@ func TestSubscriptionsFollowWhatIsWanted(t *testing.T) {
 	bots.gone = false
 	if err := w.sync(ctx); err != nil || len(bots.sent) != 0 {
 		t.Fatalf("sent %q, err %v", bots.sent, err)
+	}
+
+	// A bot that stays away hands over, but not at the first round.
+	bots.away = true
+	for range movedAfter {
+		if err := w.sync(ctx); err != nil || len(bots.sent) != 0 {
+			t.Fatalf("moved early: %q, err %v", bots.sent, err)
+		}
+	}
+	if err := w.sync(ctx); err != nil || len(bots.sent) != 2 || w.load(ctx).Bot != 6 {
+		t.Fatalf("sent %q, bot %d, err %v", bots.sent, w.load(ctx).Bot, err)
 	}
 }

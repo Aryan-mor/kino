@@ -19,13 +19,16 @@ const (
 	// which the searches share.
 	changesPerRound = 5
 	watchEvery      = time.Minute
-	stateKey        = "hashindex.watch"
+	// movedAfter is how many rounds the subscribing bot may stay away before another takes over.
+	movedAfter = 10
+	stateKey   = "hashindex.watch"
 )
 
 // Bots are the library bots. A subscription belongs to the bot that asked for it, so one bot does
 // all of it. *tgpool.Pool is one.
 type Bots interface {
 	ReadyBotID() int64
+	BotReady(botID int64) bool
 	BotUserID(ctx context.Context, botID int64, username string) (int64, error)
 	TalkToBotAs(ctx context.Context, botID int64, username, text string, wait time.Duration) (string, error)
 	OnNotice(botID, from int64, prefix string, fn func(string)) error
@@ -51,6 +54,8 @@ type Watcher struct {
 	// Skip reports channels whose posts are not news, such as this library's own mirrors: what is
 	// shared from here is announced back here.
 	Skip func(channel string) bool
+	// away counts the rounds the subscribing bot was not connected.
+	away int
 	Log  *slog.Logger
 }
 
@@ -96,7 +101,19 @@ func (w *Watcher) Run(ctx context.Context) {
 }
 
 func (w *Watcher) listen(state watched) error {
-	return w.Bots.OnNotice(state.Bot, state.IndexID, NoticePrefix, w.hear)
+	// hear reads the catalog, which must not hold up the bot's updates.
+	return w.Bots.OnNotice(state.Bot, state.IndexID, NoticePrefix, func(text string) { go w.hear(text) })
+}
+
+// gone reports that the subscribing bot stayed away too long while another one is ready. What it
+// subscribed to stays on the index.
+func (w *Watcher) gone(botID int64) bool {
+	if w.Bots.BotReady(botID) {
+		w.away = 0
+		return false
+	}
+	w.away++
+	return w.away > movedAfter && w.Bots.ReadyBotID() != 0
 }
 
 func (w *Watcher) hear(text string) {
@@ -125,7 +142,7 @@ func (w *Watcher) sync(ctx context.Context) error {
 		return err
 	}
 	state := w.load(ctx)
-	if state.Bot == 0 || w.listen(state) != nil {
+	if state.Bot == 0 || w.listen(state) != nil || w.gone(state.Bot) {
 		if len(titles) == 0 {
 			return nil
 		}

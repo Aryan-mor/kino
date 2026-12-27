@@ -129,6 +129,16 @@ func (p *Pool) ReadyBotID() int64 {
 	return 0
 }
 
+// BotReady reports that a library bot is connected.
+func (p *Pool) BotReady(botID int64) bool {
+	b, err := p.findBot(botID)
+	if err != nil {
+		return false
+	}
+	_, _, err = b.conn()
+	return err == nil
+}
+
 func (p *Pool) readyBot() *bot {
 	for _, s := range p.slots {
 		b, ok := s.w.(*bot)
