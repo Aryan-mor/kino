@@ -64,6 +64,23 @@ export const discoverSchema = z.object({
   pages: number,
 });
 
+/** Files Telegram has of a film, to pick another one from. */
+export const filesSchema = z.object({
+  items: list(
+    z.object({
+      id: z.string(),
+      name: text,
+      caption: text,
+      size: number,
+      quality: text,
+      /** A recording of a cinema screen, or a screener. */
+      cam: flag,
+      /** The library holds this file already. */
+      have: flag,
+    }),
+  ),
+});
+
 const seasonSchema = z.object({
   number: z.number(),
   episodes: number,
@@ -79,6 +96,7 @@ export const seasonsSchema = z.object({
   future: flag,
 });
 
+export type TelegramFile = z.infer<typeof filesSchema>["items"][number];
 export type Season = z.infer<typeof seasonSchema>;
 export type Seasons = z.infer<typeof seasonsSchema>;
 export type Episode = z.infer<typeof episodeSchema>;

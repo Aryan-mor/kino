@@ -117,7 +117,7 @@ func (s *Service) directChannels(ctx context.Context) ([]catalog.Source, error) 
 	}
 	var on []catalog.Source
 	for _, src := range all {
-		if !src.Enabled || src.NoForwards || src.ChannelID == 0 || src.ChannelID == s.LibraryChannel {
+		if !s.copiable(src) {
 			continue
 		}
 		if s.getTrust(catalog.TrustChannel, channelKey(src.ChannelID)).Denied {
@@ -134,6 +134,11 @@ func (s *Service) directChannels(ctx context.Context) ([]catalog.Source, error) 
 		return on[i].ID < on[j].ID
 	})
 	return on, nil
+}
+
+// copiable reports a direct channel that files can be copied from.
+func (s *Service) copiable(src catalog.Source) bool {
+	return src.Enabled && !src.NoForwards && src.ChannelID != 0 && src.ChannelID != s.LibraryChannel
 }
 
 // takeFile copies the first film hit, or every missing episode up to the copy cap, that matches the
@@ -161,6 +166,9 @@ func (s *Service) takeFile(ctx context.Context, q Query, hits []tguser.SearchHit
 			if tag = episodeTag(q, hit); tag == "" || !q.wants(tag) {
 				continue
 			}
+		}
+		if s.refused(ctx, hit.DocID) || s.refusedTooOften(ctx, tag) {
+			continue
 		}
 		st, _ := s.seenState(ctx, tag)
 		held := st == catalog.SeenDone
@@ -205,6 +213,7 @@ func (s *Service) takeFile(ctx context.Context, q Query, hits []tguser.SearchHit
 			}
 			continue
 		}
+		s.noteCopy(ctx, q, tag, hit.DocID)
 		err := s.TG.Copy(ctx, tguser.SourceRef{ChannelID: hit.ChannelID, AccessHash: hit.AccessHash}, s.withSubtitle(ctx, hit))
 		if err != nil {
 			if s.flooded(err) {

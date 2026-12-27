@@ -150,6 +150,21 @@ export const changes = {
   },
 };
 
+/** Answers a path such as "/panel/movies/4/files" or "…/take". */
+export const filesFor = (pathname) => {
+  const [, verb] = /^\/panel\/movies\/\d+\/(files|take)$/.exec(pathname) ?? [];
+  if (!verb) {
+    return undefined;
+  }
+  const file = (id, name, size, more) => ({ id, name, size, caption: "", quality: "", ...more });
+  const items = [
+    file("1-1", "Film.2026.1080p.WEB-DL.mkv", 2_400_000_000, { quality: "1080" }),
+    file("1-2", "Film.2026.HDCAM.mkv", 1_100_000_000, { cam: true }),
+    file("1-3", "Film.2026.720p.mkv", 900_000_000, { quality: "720", have: true }),
+  ];
+  return () => (verb === "files" ? { items } : { ok: true });
+};
+
 /** Answers a path such as "/panel/requests/3/approve", "/panel/requests/3/again" or "…/future". */
 export const decisionFor = (pathname) => {
   const [, id, verb] =

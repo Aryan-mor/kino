@@ -104,6 +104,26 @@ func (c *Catalog) OpenInbox(ctx context.Context) ([]int, error) {
 	return scanIDs(rows)
 }
 
+// DocRefused reports a document the library turned down: an inbox file with it was rejected or
+// skipped, and no other one is waiting, published or indexed.
+func (c *Catalog) DocRefused(ctx context.Context, docID int64) (bool, error) {
+	if docID == 0 {
+		return false, nil
+	}
+	var refused bool
+	err := c.db.QueryRowContext(ctx, `SELECT
+		EXISTS(SELECT 1 FROM inbox_files WHERE doc_id=? AND state IN ('rejected','skipped'))
+		AND NOT EXISTS(SELECT 1 FROM inbox_files WHERE doc_id=? AND state IN ('open','ready','duplicate'))
+		AND NOT EXISTS(SELECT 1 FROM files WHERE doc_id=?)`, docID, docID, docID).Scan(&refused)
+	return refused, err
+}
+
+// InboxRefused reports a channel message the library rejected or skipped.
+func (c *Catalog) InboxRefused(ctx context.Context, messageID int) bool {
+	state, _, err := c.InboxState(ctx, messageID)
+	return err == nil && (state == "rejected" || state == "skipped")
+}
+
 // DocPublished reports that a Telegram document is already in the library: either the indexer has
 // it from a verified Ready post, or an inbox file with it was published or closed as a duplicate.
 // A document id stays the same when Telegram copies a file, so this finds every copy.

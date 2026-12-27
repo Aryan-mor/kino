@@ -421,6 +421,20 @@ func (x *Indexer) add(ctx context.Context, f media.File) error {
 		return errSkip
 	}
 	p := naming.Parse(f.FileName, f.Caption)
+	// A file a person picked for a film joins that film, whatever its name says.
+	picked, folder, err := x.cat.PickedDoc(ctx, f.DocID)
+	if err != nil {
+		return err
+	}
+	if picked > 0 {
+		p.TMDBID, p.Episode = picked, false
+	}
+	relPath := func(suffix string) string {
+		if folder != "" {
+			return p.InFolder(folder, suffix)
+		}
+		return p.RelPath(f.MessageID, suffix)
+	}
 	fromTitle := 0
 	if !p.Matchable() {
 		id, ok, err := x.identify(ctx, p)
@@ -441,13 +455,13 @@ func (x *Indexer) add(ctx context.Context, f media.File) error {
 	if !f.Kept && x.wrongCountry(ctx, f, tmdb, episode) {
 		return errSkip
 	}
-	rel := p.RelPath(f.MessageID, "")
+	rel := relPath("")
 	taken, err := x.cat.PathTaken(ctx, rel, f.MessageID)
 	if err != nil {
 		return err
 	}
 	if taken {
-		rel = p.RelPath(f.MessageID, "tg"+strconv.Itoa(f.MessageID))
+		rel = relPath("tg" + strconv.Itoa(f.MessageID))
 	}
 	f.RelPath = rel
 	if err := x.put(ctx, f); err != nil {
@@ -665,6 +679,12 @@ func (x *Indexer) refreshSidecars(ctx context.Context, f media.File) {
 	if x.personal || strings.HasPrefix(f.RelPath, "Music/") || strings.HasPrefix(f.RelPath, "Home/") {
 		return
 	}
+	if picked, err := x.isPicked(ctx, f); err != nil {
+		x.log.Warn("cannot read a picked file", "message", f.MessageID, "err", err)
+		return
+	} else if picked {
+		return
+	}
 	p := naming.Parse(f.FileName, f.Caption)
 	if p.Episode {
 		return
@@ -694,6 +714,13 @@ func (x *Indexer) refreshSidecars(ctx context.Context, f media.File) {
 		return
 	}
 	x.log.Info("removed unidentified", "message", f.MessageID, "title", p.Title)
+}
+
+// isPicked reports a file a person picked for a film. Its name need not say which film, so it is
+// not judged by its name again.
+func (x *Indexer) isPicked(ctx context.Context, f media.File) (bool, error) {
+	tmdb, _, err := x.cat.PickedDoc(ctx, f.DocID)
+	return tmdb > 0, err
 }
 
 func (x *Indexer) identify(ctx context.Context, p naming.Parsed) (int, bool, error) {
@@ -740,6 +767,11 @@ func (x *Indexer) Identify(ctx context.Context) ([]media.File, error) {
 	for _, f := range all {
 		p := naming.Parse(f.FileName, f.Caption)
 		if strings.HasPrefix(f.RelPath, "Music/") || strings.HasPrefix(f.RelPath, "Home/") || p.Matchable() || p.Episode || x.lib.HasTMDBSidecar(f.RelPath) {
+			continue
+		}
+		if picked, err := x.isPicked(ctx, f); err != nil {
+			return changed, err
+		} else if picked {
 			continue
 		}
 		if x.ident != nil {

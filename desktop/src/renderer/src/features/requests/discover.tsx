@@ -12,6 +12,7 @@ import { messageOf, useAction } from "@/hooks/use-action";
 import { useSettled } from "@/hooks/use-settled";
 import { t } from "@/lib/i18n";
 import { create } from "@/lib/service";
+import { FilesDialog } from "./files-dialog";
 import { useDiscover, useRefreshRequests, type Search } from "./queries";
 import { RequestStatusBadge } from "./request-status";
 import type { Discovered } from "./schema";
@@ -83,8 +84,14 @@ const RequestShowButton = ({ item }: { item: Discovered }) => (
   />
 );
 
-/** The button that fits a title. It is off when there is nothing to ask for. */
+/**
+ * The button that fits a title. A film in the library offers another file, and otherwise it is off
+ * when there is nothing to ask for.
+ */
 const AskButton = ({ item }: { item: Discovered }) => {
+  if (item.mediaType === "movie" && item.inLibrary) {
+    return <FilesDialog movie={item} />;
+  }
   if (!canRequest(item)) {
     return <RequestButton item={item} disabled />;
   }

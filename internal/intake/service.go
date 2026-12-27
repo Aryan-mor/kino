@@ -50,9 +50,10 @@ const (
 	// file, so the pass that first saw it moved on, and later passes have to look back for it.
 	hintLookback = batchSize
 	// reparseKey is set once the rejected files have been given one more pass after the
-	// parser learned to read E009 and a Persian caption. reparseAtKey is how far that walk got.
-	reparseKey   = "inbox.reparse_episode"
-	reparseAtKey = "inbox.reparse_episode_at"
+	// parser learned to read the lookup hashtag, and the title lookup to use the year.
+	// reparseAtKey is how far that walk got.
+	reparseKey   = "inbox.reparse_named"
+	reparseAtKey = "inbox.reparse_named_at"
 	// claimFor is how long a claim is held before another installation may take the file.
 	claimFor = 2 * time.Hour
 	// claimSettle is how long Claim waits before it reads its own claim back.
@@ -96,7 +97,9 @@ type Service struct {
 	turn atomic.Uint32
 	// Identify fills a TMDB id when the file name has none. episode selects a series search.
 	// Nil leaves that file waiting.
-	Identify func(ctx context.Context, title string, episode bool) (tmdb int, imdb string, ok bool, err error)
+	Identify func(ctx context.Context, title string, year int, episode bool) (tmdb int, imdb string, ok bool, err error)
+	// Refused hears about a document the library turned down. Nil tells nobody.
+	Refused func(ctx context.Context, docID int64)
 	// Lang is the preferred subtitle language, shown first in the readable caption.
 	Lang string
 	// OriginalLanguage returns the language a film or series was made in, such as "en". It tells
@@ -333,7 +336,18 @@ func (s *Service) observe(ctx context.Context, m media.Message) error {
 	} else if wrong {
 		next = stateSkipped
 	}
-	return s.Cat.SetInbox(ctx, m.ID, next, 0, m.File.DocID)
+	return s.setInbox(ctx, m.ID, next, m.File.DocID)
+}
+
+// setInbox stores the state of an inbox file and reports a document that was turned down.
+func (s *Service) setInbox(ctx context.Context, id int, state string, docID int64) error {
+	if err := s.Cat.SetInbox(ctx, id, state, 0, docID); err != nil {
+		return err
+	}
+	if s.Refused != nil && (state == "rejected" || state == stateSkipped) {
+		s.Refused(ctx, docID)
+	}
+	return nil
 }
 
 func (s *Service) allow(ctx context.Context, f media.File) (bool, error) {
@@ -369,7 +383,7 @@ func (s *Service) one(ctx context.Context, id int) (did bool, err error) {
 		if h.Status == sign.StatusRejected {
 			state = "rejected"
 		}
-		return false, s.Cat.SetInbox(ctx, id, state, 0, file.DocID)
+		return false, s.setInbox(ctx, id, state, file.DocID)
 	}
 	// Without a title lookup only a file that already names its TMDB id can go on. The others wait
 	// instead of being rejected for something that is not their fault.
@@ -415,7 +429,7 @@ func (s *Service) one(ctx context.Context, id int) (did bool, err error) {
 func (s *Service) reject(ctx context.Context, file *media.File, why string) error {
 	s.log().Info("rejected", "message", file.MessageID, "why", why)
 	s.markSource(ctx, file.MessageID, sign.StatusRejected, why)
-	return s.Cat.SetInbox(ctx, file.MessageID, "rejected", 0, file.DocID)
+	return s.setInbox(ctx, file.MessageID, "rejected", file.DocID)
 }
 
 // markSource writes a final status on a raw file, above what the person wrote. A file whose
@@ -454,9 +468,17 @@ func (s *Service) deleteOriginals(ctx context.Context) bool {
 // describe builds the signed fields. ok is false when no TMDB id can be found.
 func (s *Service) describe(ctx context.Context, file *media.File) (sign.Meta, bool, error) {
 	p := naming.Parse(file.FileName, file.Caption)
+	// A file a person picked for a film is that film, also when its name does not tell.
+	picked, _, err := s.Cat.PickedDoc(ctx, file.DocID)
+	if err != nil {
+		return sign.Meta{}, false, transient{err}
+	}
+	if picked > 0 {
+		p.TMDBID, p.Episode = picked, false
+	}
 	imdb := ""
 	if p.TMDBID == 0 && p.Title != "" && s.Identify != nil {
-		id, got, ok, err := s.Identify(ctx, p.Title, p.Episode)
+		id, got, ok, err := s.Identify(ctx, p.Title, p.Year, p.Episode)
 		if err != nil {
 			return sign.Meta{}, false, transient{err}
 		}
@@ -909,26 +931,30 @@ func (s *Service) reconsider(ctx context.Context) error {
 		if err := s.Cat.SetStateValue(ctx, reparseAtKey, strconv.Itoa(id)); err != nil {
 			return err
 		}
-		if err := s.reopenEpisode(ctx, id); err != nil {
+		if err := s.reopenNamed(ctx, id); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// reopenEpisode clears a rejection when the file name or caption now says which episode it is.
-func (s *Service) reopenEpisode(ctx context.Context, id int) error {
+// reopenNamed clears a rejection when the file name or caption now says which episode it is, or
+// which film an unidentified file holds.
+func (s *Service) reopenNamed(ctx context.Context, id int) error {
 	msgs, err := s.TG.Messages(ctx, []int{id})
 	if err != nil || len(msgs) == 0 || !msgs[0].Exists || msgs[0].File == nil {
 		return err
 	}
 	file := msgs[0].File
-	if h, _ := sign.SplitHeader(file.Caption); h.Status != sign.StatusRejected {
+	h, _ := sign.SplitHeader(file.Caption)
+	if h.Status != sign.StatusRejected {
 		return nil
 	}
 	p := naming.Parse(file.FileName, file.Caption)
 	// A uuid with an episode number copied into the caption is still not a title.
-	if !p.Episode || p.Title == "" || naming.WeakTitle(p.Title) {
+	titled := p.Title != "" && !naming.WeakTitle(p.Title)
+	named := h.Why == "unidentified" && (p.TMDBID > 0 || titled && p.Year > 0)
+	if !named && !(titled && p.Episode) {
 		return nil
 	}
 	if err := s.write(ctx, id, file.Caption, sign.StripHeader(file.Caption)); err != nil {
@@ -937,7 +963,7 @@ func (s *Service) reopenEpisode(ctx context.Context, id int) error {
 	s.mu.Lock()
 	delete(s.tries, id)
 	s.mu.Unlock()
-	s.log().Info("reopened a rejected episode", "message", id, "title", p.Title, "season", p.Season, "episode", p.Number)
+	s.log().Info("reopened a rejected file", "message", id, "tmdb", p.TMDBID, "title", p.Title, "season", p.Season, "episode", p.Number)
 	return s.Cat.SetInbox(ctx, id, "open", 0, file.DocID)
 }
 

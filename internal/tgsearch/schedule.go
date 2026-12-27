@@ -125,6 +125,7 @@ func (s *Service) forgetSearch(ctx context.Context, q Query) {
 	if rec := s.loadSched(ctx, q); rec.Last != 0 {
 		s.writeSched(ctx, q, schedRec{Digital: rec.Digital, Released: rec.Released})
 	}
+	s.forgetTag(ctx, "refused:"+q.Text(), s.now())
 	if q.Movie {
 		s.forgetTag(ctx, q.Text(), s.now())
 		return
