@@ -43,7 +43,7 @@ func (s *Service) skipSize(ctx context.Context, f *media.File) (skip, measured b
 	}
 	got, err := s.sizes().Decide(ctx, s.Blocks, f)
 	if err != nil {
-		return false, false, transient{err}
+		return false, false, readFailure(err)
 	}
 	if !got.Skip {
 		return false, got.Measured, nil

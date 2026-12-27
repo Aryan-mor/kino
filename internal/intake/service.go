@@ -197,6 +197,9 @@ func (s *Service) Pass(ctx context.Context) error {
 		if worked >= maxPerPass {
 			break
 		}
+		if s.resting(ctx, id) {
+			continue
+		}
 		did, err := s.one(ctx, id)
 		if did {
 			worked++
@@ -215,6 +218,11 @@ func (s *Service) Pass(ctx context.Context) error {
 // failed counts a failed try. After maxTries the file is rejected with the error, so it stops
 // coming first in the queue.
 func (s *Service) failed(ctx context.Context, id int, err error) {
+	var lost unreadable
+	if errors.As(err, &lost) {
+		s.rest(ctx, id, err)
+		return
+	}
 	var soft transient
 	if errors.As(err, &soft) {
 		s.log().Warn("inbox file waits", "message", id, "err", err)
@@ -506,7 +514,7 @@ func (s *Service) describe(ctx context.Context, file *media.File) (sign.Meta, bo
 	if s.Fingerprint != nil {
 		sample, err := s.Fingerprint(ctx, *file)
 		if err != nil {
-			return sign.Meta{}, false, transient{err}
+			return sign.Meta{}, false, readFailure(err)
 		}
 		hash, osdb = sample.Hash(), sample.OSDb()
 	}
