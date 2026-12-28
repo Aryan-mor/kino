@@ -374,7 +374,7 @@ func run(ctx context.Context, cfg config.Config, envPath string, wizard *setup.W
 	}
 	requests := mounters{cached, backups}
 	if own != nil {
-		asked, requests = own.asked, append(requests, own.panel(cfg, store))
+		asked, requests = own.asked, append(requests, own.panel(cfg, store, token, log))
 	}
 	search := startSearch(cfg, envPath, cat, sources, users, tagIndex, news, asked, log)
 	if own != nil {

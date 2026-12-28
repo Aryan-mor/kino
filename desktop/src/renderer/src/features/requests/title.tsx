@@ -6,7 +6,7 @@ import { messageOf } from "@/hooks/use-action";
 import { joined } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import type { MediaType } from "./schema";
+import type { Episode, MediaType } from "./schema";
 
 const POSTERS = "https://image.tmdb.org/t/p/w154";
 
@@ -18,6 +18,12 @@ interface TitleProps {
 /** "Movie · 2010". */
 export const kindAndYear = ({ mediaType, year }: TitleProps) =>
   joined([mediaType === "movie" ? t("Movie") : t("Show"), year === 0 ? "" : String(year)]);
+
+const twoDigits = (value: number) => String(value).padStart(2, "0");
+
+/** "S01E02". */
+export const episodeCode = ({ season, episode }: Episode) =>
+  `S${twoDigits(season)}E${twoDigits(episode)}`;
 
 interface PosterProps {
   mediaType: MediaType;

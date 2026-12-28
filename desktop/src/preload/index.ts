@@ -13,6 +13,7 @@ const api: DesktopApi = {
   pickFolder: () => ipcRenderer.invoke(Channel.PickFolder),
   openLink: (url) => ipcRenderer.invoke(Channel.OpenLink, url),
   openOnService: (path) => ipcRenderer.invoke(Channel.OpenOnService, path),
+  playFile: (id) => ipcRenderer.invoke(Channel.PlayFile, id),
   info: () => ipcRenderer.invoke(Channel.Info),
   getUpdateState: () => ipcRenderer.invoke(Channel.GetUpdateState),
   checkForUpdates: () => ipcRenderer.invoke(Channel.CheckForUpdates),

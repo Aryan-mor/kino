@@ -138,6 +138,27 @@ func (c *Catalog) DocPublished(ctx context.Context, docID int64) (bool, error) {
 	return n > 0, err
 }
 
+// CopiesOfPost lists the inbox posts that hold the same video as a library post: the one it was made
+// from, and copies sent again. Posts that are in the library themselves are not among them.
+func (c *Catalog) CopiesOfPost(ctx context.Context, readyID int, docID int64) ([]int, error) {
+	rows, err := c.db.QueryContext(ctx, `SELECT message_id FROM inbox_files
+		WHERE (ready_id=?1 OR (?2<>0 AND doc_id=?2))
+		AND message_id<>?1 AND message_id NOT IN (SELECT message_id FROM files)
+		ORDER BY message_id`, readyID, docID)
+	if err != nil {
+		return nil, err
+	}
+	return scanIDs(rows)
+}
+
+// ForgetPublished marks the inbox rows of a deleted video as gone, so that the same video is taken
+// up again when somebody sends it later.
+func (c *Catalog) ForgetPublished(ctx context.Context, readyID int, docID int64) error {
+	_, err := c.db.ExecContext(ctx, `UPDATE inbox_files SET state='gone', ready_id=0
+		WHERE ready_id=?1 OR (?2<>0 AND doc_id=?2)`, readyID, docID)
+	return err
+}
+
 // SetCaption keeps a row's caption in step with the message, after a bot edited it.
 func (c *Catalog) SetCaption(ctx context.Context, messageID int, caption string) error {
 	_, err := c.db.ExecContext(ctx, `UPDATE files SET caption=? WHERE message_id=?`, caption, messageID)

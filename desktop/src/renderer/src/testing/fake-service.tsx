@@ -31,6 +31,7 @@ export const fakeService = (
     pickFolder: notUsed,
     openLink: notUsed,
     openOnService: notUsed,
+    playFile: notUsed,
     info: () => Promise.resolve({ version: "1.0.0", isLinux: false }),
     getUpdateState: () => Promise.resolve({ status: "unsupported", supported: false }),
     checkForUpdates: () => Promise.resolve({ status: "unsupported", supported: false }),

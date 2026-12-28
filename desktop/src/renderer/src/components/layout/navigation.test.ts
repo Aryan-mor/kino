@@ -17,7 +17,7 @@ const FULL = {
 
 it("groups every screen", () => {
   expect(labels(FULL)).toEqual([
-    ["General", "Overview", "Requests", "Home videos"],
+    ["General", "Overview", "Requests", "Explore", "Home videos"],
     ["Telegram storage", "Channel", "Bots", "Sources", "Mirrors", "Shared library"],
     [
       "Media and automation",

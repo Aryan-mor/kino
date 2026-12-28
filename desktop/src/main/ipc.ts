@@ -4,6 +4,7 @@ import { THEMES } from "@shared/theme";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, type IpcMainInvokeEvent } from "electron";
 import { z } from "zod";
 import { installService, startService } from "./service/launch";
+import { playFile } from "./service/player";
 import {
   accessCode,
   connect,
@@ -67,6 +68,14 @@ export const registerHandlers = () => {
   handle(Channel.PickFolder, (_raw, event) => pickFolder(event));
   handle(Channel.OpenLink, (raw) => openLink(z.string().parse(raw)));
   handle(Channel.OpenOnService, (raw) => openOnService(z.string().parse(raw)));
+  handle(Channel.PlayFile, (raw) =>
+    playFile(
+      z
+        .string()
+        .regex(/^[0-9a-f]{32}$/)
+        .parse(raw),
+    ),
+  );
   handle(Channel.Info, (): AppInfo => ({
     version: app.getVersion(),
     isLinux: process.platform === "linux",

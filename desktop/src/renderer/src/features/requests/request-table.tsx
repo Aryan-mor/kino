@@ -21,7 +21,7 @@ import { useRefreshRequests } from "./queries";
 import { RequestStatusBadge } from "./request-status";
 import type { Episode, MediaRequest } from "./schema";
 import { SeasonDialog } from "./season-dialog";
-import { kindAndYear, Poster, TmdbActions } from "./title";
+import { episodeCode, kindAndYear, Poster, TmdbActions } from "./title";
 
 const DeleteButton = ({ id, title }: Pick<MediaRequest, "id" | "title">) => {
   const refresh = useRefreshRequests();
@@ -99,10 +99,7 @@ const DecisionButtons = ({ id, title, status }: Pick<MediaRequest, "id" | "title
   );
 };
 
-const twoDigits = (value: number) => String(value).padStart(2, "0");
-
-const codes = (episodes: Episode[]) =>
-  episodes.map(({ season, episode }) => `S${twoDigits(season)}E${twoDigits(episode)}`).join(", ");
+const codes = (episodes: Episode[]) => episodes.map(episodeCode).join(", ");
 
 /** One line of episodes. A long list is cut, and shown in full as a tooltip. */
 const Episodes = ({ text }: { text: string }) => (
