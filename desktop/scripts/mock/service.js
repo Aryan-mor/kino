@@ -11,7 +11,6 @@ import * as users from "./users.js";
 const reads = {
   ...panel.reads,
   ...requests.reads,
-  ...explore.reads,
   ...setup.reads,
   ...users.reads,
   ...backup.reads,

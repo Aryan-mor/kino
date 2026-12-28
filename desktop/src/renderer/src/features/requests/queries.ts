@@ -1,8 +1,15 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { KINO_INFO_KEY } from "@/features/service/kino-info";
-import { read } from "@/lib/service";
-import { discoverSchema, requestsSchema, seasonsSchema, type MediaType } from "./schema";
+import { ask, read } from "@/lib/service";
+import {
+  discoverSchema,
+  libraryFilesSchema,
+  requestsSchema,
+  seasonsSchema,
+  type MediaType,
+  type TitleRef,
+} from "./schema";
 
 const REQUESTS_KEY = ["service", "requests"];
 
@@ -12,6 +19,23 @@ export const useRequests = () =>
     queryKey: [...REQUESTS_KEY, "list"],
     queryFn: () => read("/panel/requests", requestsSchema),
     refetchInterval: 5000,
+  });
+
+/** The request for a title, if there is one. */
+export const useRequestOf = ({ mediaType, tmdbId }: TitleRef) =>
+  useRequests().data?.items.find(
+    (request) => request.mediaType === mediaType && request.tmdbId === tmdbId,
+  );
+
+/** The files the library has of a title. A POST, because it may take longer than a read may. */
+export const readLibraryFiles = (mediaType: MediaType, tmdbId: number) =>
+  ask("/panel/explore/files", { type: mediaType, tmdb: tmdbId }, libraryFilesSchema);
+
+export const useLibraryFiles = (mediaType: MediaType, tmdbId: number) =>
+  useQuery({
+    queryKey: [...REQUESTS_KEY, "library-files", mediaType, tmdbId],
+    queryFn: () => readLibraryFiles(mediaType, tmdbId),
+    refetchInterval: 30_000,
   });
 
 export interface Search {
@@ -30,6 +54,8 @@ export const useDiscover = ({ query, type, page }: Search) =>
     },
     enabled: query !== "",
     placeholderData: keepPreviousData,
+    // A search on Telegram changes what a card says about its request.
+    refetchInterval: 30_000,
   });
 
 /** The films or the series of the day on TMDB. */
@@ -51,6 +77,8 @@ export const useSeasons = (tmdbId: number) =>
     queryKey: [...REQUESTS_KEY, "seasons", tmdbId],
     queryFn: () => read(`/panel/shows/${tmdbId}/seasons`, seasonsSchema),
     gcTime: 0,
+    // Episodes arrive while a season is open.
+    refetchInterval: 30_000,
   });
 
 /** Reads the requests again after a change, and what is counted from them. */

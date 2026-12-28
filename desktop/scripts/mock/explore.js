@@ -26,17 +26,6 @@ let files = {
   ],
 };
 
-export const reads = {
-  "/panel/library": () => ({
-    items: Object.entries(files)
-      .filter(([, list]) => list.length > 0)
-      .map(([key]) => {
-        const [type, id] = key.split(":");
-        return { series: type === "tv", tmdbId: Number(id) };
-      }),
-  }),
-};
-
 export const changes = {
   "/panel/explore/files": ({ type, tmdb }) => ({ items: files[`${type}:${tmdb}`] ?? [] }),
 };

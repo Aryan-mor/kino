@@ -1,6 +1,5 @@
-import { Check, Plus, RotateCw, Trash2, X } from "lucide-react";
+import { Check, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { CheckOption } from "@/components/check-option";
 import { confirm } from "@/components/confirm";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +15,9 @@ import { useAction } from "@/hooks/use-action";
 import { day, joined } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { remove, write } from "@/lib/service";
+import { AgainButton } from "./again-button";
 import { AnotherButton } from "./another-button";
+import { FutureOption } from "./future-option";
 import { useRefreshRequests } from "./queries";
 import { RequestStatusBadge } from "./request-status";
 import type { Episode, MediaRequest } from "./schema";
@@ -108,55 +109,6 @@ const Episodes = ({ text }: { text: string }) => (
   </div>
 );
 
-/** Searches again for what is missing, and for files that were removed. */
-const AgainButton = ({ id, title, status, gone }: MediaRequest) => {
-  const refresh = useRefreshRequests();
-  const { busy, start } = useAction<"again">();
-  const isOpen = status !== "waiting" && status !== "declined";
-  // A search that still runs must not start over, or it copies what it just copied.
-  if (!isOpen || !(gone || status === "failed")) {
-    return null;
-  }
-  return (
-    <Button
-      size="sm"
-      variant="outline"
-      aria-label={
-        gone ? t("Get {{title}} again", { title }) : t("Search for {{title}} again", { title })
-      }
-      loading={busy !== null}
-      onClick={() => {
-        start("again", async () => {
-          await write(`/panel/requests/${id}/again`);
-          await refresh();
-        });
-      }}
-    >
-      {busy === null && <RotateCw />}
-      {gone ? t("Get again") : t("Search again")}
-    </Button>
-  );
-};
-
-/** Whether seasons that come out later are added to the request of a show. */
-const FutureOption = ({ id, future }: Pick<MediaRequest, "id" | "future">) => {
-  const refresh = useRefreshRequests();
-  const { busy, start } = useAction<"save">();
-  return (
-    <CheckOption
-      label={<span className="text-xs">{t("Also future seasons")}</span>}
-      checked={future}
-      disabled={busy !== null}
-      onChange={(on) => {
-        start("save", async () => {
-          await write(`/panel/requests/${id}/future`, { future: on });
-          await refresh();
-        });
-      }}
-    />
-  );
-};
-
 const FollowActions = ({ request }: { request: MediaRequest }) => {
   const { mediaType, title, status, gone, newSeasons } = request;
   return (
@@ -184,7 +136,7 @@ const FollowActions = ({ request }: { request: MediaRequest }) => {
   );
 };
 
-const Row = ({ request }: { request: MediaRequest }) => {
+const Row = ({ request, onOpen }: { request: MediaRequest; onOpen: () => void }) => {
   const { id, title, mediaType, tmdbId, posterPath, seasons, status, statusMessage } = request;
   const { missing, removed, gone } = request;
   return (
@@ -194,7 +146,13 @@ const Row = ({ request }: { request: MediaRequest }) => {
           <Poster mediaType={mediaType} posterPath={posterPath} className="w-10" />
           <div className="min-w-0 whitespace-normal">
             <div className="flex items-center gap-1">
-              <span className="font-medium">{title}</span>
+              <button
+                type="button"
+                className="cursor-pointer text-start font-medium hover:underline"
+                onClick={onOpen}
+              >
+                {title}
+              </button>
               <TmdbActions mediaType={mediaType} tmdbId={tmdbId} title={title} />
             </div>
             <div className="text-xs text-muted-foreground">
@@ -229,7 +187,13 @@ const Row = ({ request }: { request: MediaRequest }) => {
   );
 };
 
-export const RequestTable = ({ requests }: { requests: MediaRequest[] }) => (
+interface RequestTableProps {
+  requests: MediaRequest[];
+  /** Opens the files or seasons of a title. */
+  onOpen: (request: MediaRequest) => void;
+}
+
+export const RequestTable = ({ requests, onOpen }: RequestTableProps) => (
   <Table>
     <TableHeader>
       <TableRow>
@@ -244,7 +208,13 @@ export const RequestTable = ({ requests }: { requests: MediaRequest[] }) => (
     </TableHeader>
     <TableBody>
       {requests.map((request) => (
-        <Row key={request.id} request={request} />
+        <Row
+          key={request.id}
+          request={request}
+          onOpen={() => {
+            onOpen(request);
+          }}
+        />
       ))}
     </TableBody>
   </Table>

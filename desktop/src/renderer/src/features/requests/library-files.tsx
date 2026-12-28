@@ -1,18 +1,16 @@
 import { Play, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { confirm } from "@/components/confirm";
-import { EmptyNote, ErrorNote } from "@/components/page";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
-import type { MediaType } from "@/features/requests/schema";
-import { episodeCode } from "@/features/requests/title";
-import { messageOf, useAction } from "@/hooks/use-action";
+import { useAction } from "@/hooks/use-action";
 import { day, fileSize, joined } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { remove } from "@/lib/service";
 import { languageNames } from "./languages";
-import { useRefreshExplore, useTitleFiles } from "./queries";
+import { useRefreshRequests } from "./queries";
 import type { LibraryFile } from "./schema";
+import { episodeCode } from "./title";
 
 const listed = (codes: string[], sentence: (list: string) => string) =>
   codes.length === 0 ? "" : sentence(languageNames(codes));
@@ -24,14 +22,16 @@ const tracks = ({ audio, subtitles, extraSubtitles }: LibraryFile) =>
     listed(extraSubtitles, (list) => t("Subtitles beside it: {{list}}", { list })),
   ]);
 
+/** Opens a file in a video player of this computer. */
+export const openInPlayer = async (id: string) => {
+  if (!(await window.desktop.playFile(id))) {
+    toast.error(t("No video player was found. Install VLC and try again."));
+  }
+};
+
 const FileActions = ({ id, name, deletable }: LibraryFile) => {
-  const refresh = useRefreshExplore();
+  const refresh = useRefreshRequests();
   const { busy, start } = useAction<"play" | "delete">();
-  const play = async () => {
-    if (!(await window.desktop.playFile(id))) {
-      toast.error(t("No video player was found. Install VLC and try again."));
-    }
-  };
   const deleteFile = async () => {
     const agreed = await confirm({
       title: t("Delete this file?"),
@@ -57,7 +57,7 @@ const FileActions = ({ id, name, deletable }: LibraryFile) => {
         loading={busy === "play"}
         disabled={busy !== null}
         onClick={() => {
-          start("play", play);
+          start("play", () => openInPlayer(id));
         }}
       >
         {busy !== "play" && <Play />}
@@ -110,24 +110,11 @@ const FileRow = ({ file }: { file: LibraryFile }) => {
   );
 };
 
-/** The files of one title, with what is inside each. */
-export const TitleFiles = ({ mediaType, tmdbId }: { mediaType: MediaType; tmdbId: number }) => {
-  const { data, error } = useTitleFiles(mediaType, tmdbId);
-  if (!data) {
-    return error ? (
-      <ErrorNote>{messageOf(error)}</ErrorNote>
-    ) : (
-      <EmptyNote>{t("Loading")}</EmptyNote>
-    );
-  }
-  if (data.items.length === 0) {
-    return <EmptyNote>{t("Nothing found")}</EmptyNote>;
-  }
-  return (
-    <ul className="space-y-2">
-      {data.items.map((file) => (
-        <FileRow key={file.id} file={file} />
-      ))}
-    </ul>
-  );
-};
+/** Files of the library, with what is inside each, to play or delete. */
+export const FileList = ({ files }: { files: LibraryFile[] }) => (
+  <ul className="space-y-2">
+    {files.map((file) => (
+      <FileRow key={file.id} file={file} />
+    ))}
+  </ul>
+);
