@@ -13,6 +13,7 @@ import { BotsPage } from "@/features/bots/bots-page";
 import { CachePage } from "@/features/cache/cache-page";
 import { ChannelPage } from "@/features/channel/channel-page";
 import { ConnectionPage } from "@/features/connection/connection-page";
+import { ExplorePage } from "@/features/explore/explore-page";
 import { HomeVideosPage } from "@/features/home-videos/home-videos-page";
 import { LibraryFoldersPage } from "@/features/library-folders/library-folders-page";
 import { LocalFilesPage } from "@/features/local-files/local-files-page";
@@ -73,6 +74,7 @@ export const Panel = ({ serviceVersion }: { serviceVersion: string }) => {
             <Route index element={<OverviewPage />} />
             <Route path="requests" element={<RequestsPage />} />
             <Route path="requests/trending/:type" element={<TrendingPage />} />
+            <Route path="explore" element={<ExplorePage />} />
             <Route path="channel" element={<ChannelPage />} />
             <Route path="mirrors" element={<MirrorsPage />} />
             <Route path="shared-library" element={<SharedLibraryPage />} />

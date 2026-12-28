@@ -20,6 +20,7 @@ export const Channel = {
   CheckForUpdates: "check-for-updates",
   InstallUpdate: "install-update",
   SetTheme: "set-theme",
+  PlayFile: "play-file",
   UpdateStateEvent: "app:update-state",
 } as const;
 
@@ -56,6 +57,8 @@ export interface DesktopApi {
   openLink: (url: string) => Promise<void>;
   /** Opens a page of the service, such as the web player, in the browser. */
   openOnService: (path: string) => Promise<void>;
+  /** Opens a file of the library in a video player. False means this computer has none. */
+  playFile: (id: string) => Promise<boolean>;
   info: () => Promise<AppInfo>;
   getUpdateState: () => Promise<UpdateState>;
   checkForUpdates: () => Promise<UpdateState>;

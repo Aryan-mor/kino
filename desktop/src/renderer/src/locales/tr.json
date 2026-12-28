@@ -859,5 +859,22 @@
   "Create channel": "Kanal oluştur",
   "Stop posting subtitles to this channel?": "Bu kanala altyazı paylaşımı durdurulsun mu?",
   "The channel and what is in it stay on Telegram.": "Kanal ve içindekiler Telegram'da kalır.",
-  "Sign in a Telegram account first.": "Önce bir Telegram hesabıyla giriş yap."
+  "Sign in a Telegram account first.": "Önce bir Telegram hesabıyla giriş yap.",
+  "Explore": "Keşfet",
+  "Your requests that are in the library. Look at their files, play one or delete it.": "Kütüphanede bulunan istekleriniz. Dosyalarına bakın, birini oynatın veya silin.",
+  "None of your requests is in the library yet.": "İsteklerinizin hiçbiri henüz kütüphanede değil.",
+  "Find a title": "Başlık ara",
+  "Sound: {{list}}": "Ses: {{list}}",
+  "Subtitles in the file: {{list}}": "Dosyadaki altyazılar: {{list}}",
+  "Subtitles beside it: {{list}}": "Yanındaki altyazılar: {{list}}",
+  "Unknown language": "Bilinmeyen dil",
+  "Play": "Oynat",
+  "Play {{name}}": "{{name}} dosyasını oynat",
+  "No video player was found. Install VLC and try again.": "Video oynatıcı bulunamadı. VLC kurup tekrar deneyin.",
+  "Delete this file?": "Bu dosya silinsin mi?",
+  "{{name}} is deleted from your Telegram channel, with the post it was made from and the subtitles Kino posted under it. This cannot be undone.": "{{name}}, oluşturulduğu gönderi ve Kino'nun altına gönderdiği altyazılarla birlikte Telegram kanalınızdan silinir. Bu geri alınamaz.",
+  "File deleted": "Dosya silindi",
+  "On this computer": "Bu bilgisayarda",
+  "{{n}} min": "{{n}} dk",
+  "Added {{date}}": "Eklenme: {{date}}"
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/config"
 	"github.com/Aryan-mor/kino/internal/discovery"
 	"github.com/Aryan-mor/kino/internal/events"
+	"github.com/Aryan-mor/kino/internal/explore"
 	"github.com/Aryan-mor/kino/internal/extsubs"
 	"github.com/Aryan-mor/kino/internal/gateway"
 	"github.com/Aryan-mor/kino/internal/indexer"
@@ -184,7 +185,7 @@ func (m mounters) Mount(mux *http.ServeMux, prefix string, guard func(http.Handl
 }
 
 // panel serves the request queue, the accounts and the connection details to the desktop app.
-func (b *builtin) panel(cfg config.Config, cache *blockstore.Store) setup.Mounter {
+func (b *builtin) panel(cfg config.Config, cache *blockstore.Store, token string, log *slog.Logger) setup.Mounter {
 	return mounters{
 		&seerrapi.Panel{
 			Service: b.queue, URLs: func() []string { return reachableAddresses(cfg.GatewayListen) },
@@ -196,7 +197,17 @@ func (b *builtin) panel(cfg config.Config, cache *blockstore.Store) setup.Mounte
 		&indexer.Panel{Indexer: b.indexer.Load},
 		b.rulesPanel(cfg),
 		&localplay.Panel{Service: b.played},
+		&explore.Panel{Library: b.api, ChannelID: cfg.ChannelID, Delete: b.deleteFile, Token: token, Log: log},
 	}
+}
+
+// deleteFile removes a post from the library channel. The indexer comes up after the panel does.
+func (b *builtin) deleteFile(ctx context.Context, messageID int) error {
+	idx := b.indexer.Load()
+	if idx == nil {
+		return explore.ErrStarting
+	}
+	return idx.Delete(ctx, messageID)
 }
 
 func (b *builtin) rulesPanel(cfg config.Config) *rules.Panel {

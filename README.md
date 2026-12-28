@@ -433,6 +433,7 @@ service.
 |---|---|
 | Overview | See the library, the bots, the requests and the cache, and connect a player |
 | Requests | Search for a film or series, request it, follow the search, and see what is trending. For a film you already have, **Find a new version** goes on searching until another file of it arrives, and **Find another file** lists what Telegram has now to pick from. The new file is added beside yours |
+| Explore | See the requests that are in the library and what each file holds: size, quality, sound and subtitles. **Play** opens a file in VLC, mpv, MPC or PotPlayer. Deleting a file removes every copy of it from your Telegram channel for good |
 | Channel | Change the library channel |
 | Mirrors | Create a channel, or add one you already have, and choose what is copied there |
 | Shared library | Share the library with another group. Under **Advanced**, [use it with another Telegram account](#another-telegram-account) |

@@ -1,6 +1,7 @@
 import {
   Bot,
   CloudUpload,
+  Compass,
   Filter,
   FolderOpen,
   HardDrive,
@@ -75,6 +76,7 @@ export const navigation = (state: ServiceState): NavGroup[] => [
     items: [
       { path: "/", label: t("Overview"), icon: Home },
       { path: "/requests", label: t("Requests"), icon: Inbox },
+      { path: "/explore", label: t("Explore"), icon: Compass },
       { path: "/home-videos", label: t("Home videos"), icon: Images },
     ],
   },

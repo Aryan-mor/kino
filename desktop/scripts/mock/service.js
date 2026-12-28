@@ -1,6 +1,7 @@
 import http from "node:http";
 import * as backup from "./backup.js";
 import * as panel from "./data.js";
+import * as explore from "./explore.js";
 import * as folders from "./folders.js";
 import * as requests from "./requests.js";
 import * as rules from "./rules.js";
@@ -10,6 +11,7 @@ import * as users from "./users.js";
 const reads = {
   ...panel.reads,
   ...requests.reads,
+  ...explore.reads,
   ...setup.reads,
   ...users.reads,
   ...backup.reads,
@@ -59,6 +61,7 @@ const answerFor = async (request, { pathname, searchParams }, isFirstStart) => {
   if (request.method === "POST") {
     const change =
       changes[pathname] ??
+      explore.changes[pathname] ??
       users.changeFor(pathname) ??
       requests.decisionFor(pathname) ??
       requests.filesFor(pathname) ??
@@ -71,10 +74,13 @@ const answerFor = async (request, { pathname, searchParams }, isFirstStart) => {
   }
   if (request.method === "DELETE") {
     const body =
-      users.removeUser(pathname) ?? rules.resetRules(pathname) ?? requests.removeRequest(pathname);
+      users.removeUser(pathname) ??
+      rules.resetRules(pathname) ??
+      explore.removeFile(pathname) ??
+      requests.removeRequest(pathname);
     return { status: 200, body };
   }
-  const read = reads[pathname] ?? requests.seasonsFor(pathname);
+  const read = reads[pathname] ?? requests.seasonsFor(pathname) ?? explore.streamFor(pathname);
   return read
     ? { status: 200, body: read(searchParams) }
     : { status: 404, body: { error: "not found" } };

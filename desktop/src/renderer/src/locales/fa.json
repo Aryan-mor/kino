@@ -859,5 +859,22 @@
   "Create channel": "ساخت کانال",
   "Stop posting subtitles to this channel?": "دیگر در این کانال زیرنویس پست نشود؟",
   "The channel and what is in it stay on Telegram.": "کانال و محتوایش در تلگرام می‌ماند.",
-  "Sign in a Telegram account first.": "اول با یک حساب تلگرام وارد شوید."
+  "Sign in a Telegram account first.": "اول با یک حساب تلگرام وارد شوید.",
+  "Explore": "مرور",
+  "Your requests that are in the library. Look at their files, play one or delete it.": "درخواست‌هایی که در کتابخانه هستند. فایل‌هایشان را ببینید، پخش یا حذف کنید.",
+  "None of your requests is in the library yet.": "هنوز هیچ‌کدام از درخواست‌ها در کتابخانه نیست.",
+  "Find a title": "پیدا کردن عنوان",
+  "Sound: {{list}}": "صدا: {{list}}",
+  "Subtitles in the file: {{list}}": "زیرنویس داخل فایل: {{list}}",
+  "Subtitles beside it: {{list}}": "زیرنویس جدا: {{list}}",
+  "Unknown language": "زبان نامشخص",
+  "Play": "پخش",
+  "Play {{name}}": "پخش {{name}}",
+  "No video player was found. Install VLC and try again.": "پخش‌کنندهٔ ویدیو پیدا نشد. VLC را نصب کنید و دوباره امتحان کنید.",
+  "Delete this file?": "این فایل حذف شود؟",
+  "{{name}} is deleted from your Telegram channel, with the post it was made from and the subtitles Kino posted under it. This cannot be undone.": "{{name}} همراه پستی که از آن ساخته شده و زیرنویس‌هایی که Kino زیر آن فرستاده از کانال Telegram شما حذف می‌شود. این کار برگشت ندارد.",
+  "File deleted": "فایل حذف شد",
+  "On this computer": "روی این رایانه",
+  "{{n}} min": "{{n}} دقیقه",
+  "Added {{date}}": "اضافه‌شده در {{date}}"
 }

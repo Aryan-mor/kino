@@ -859,5 +859,22 @@
   "Create channel": "Kanal erstellen",
   "Stop posting subtitles to this channel?": "Keine Untertitel mehr in diesen Kanal posten?",
   "The channel and what is in it stay on Telegram.": "Der Kanal und sein Inhalt bleiben auf Telegram.",
-  "Sign in a Telegram account first.": "Melde zuerst ein Telegram-Konto an."
+  "Sign in a Telegram account first.": "Melde zuerst ein Telegram-Konto an.",
+  "Explore": "Entdecken",
+  "Your requests that are in the library. Look at their files, play one or delete it.": "Deine Anfragen, die in der Bibliothek sind. Sieh dir ihre Dateien an, spiele eine ab oder lösche sie.",
+  "None of your requests is in the library yet.": "Noch keine deiner Anfragen ist in der Bibliothek.",
+  "Find a title": "Titel suchen",
+  "Sound: {{list}}": "Ton: {{list}}",
+  "Subtitles in the file: {{list}}": "Untertitel in der Datei: {{list}}",
+  "Subtitles beside it: {{list}}": "Untertitel daneben: {{list}}",
+  "Unknown language": "Unbekannte Sprache",
+  "Play": "Abspielen",
+  "Play {{name}}": "{{name}} abspielen",
+  "No video player was found. Install VLC and try again.": "Kein Videoplayer gefunden. Installiere VLC und versuche es erneut.",
+  "Delete this file?": "Diese Datei löschen?",
+  "{{name}} is deleted from your Telegram channel, with the post it was made from and the subtitles Kino posted under it. This cannot be undone.": "{{name}} wird aus deinem Telegram-Kanal gelöscht, mit dem Beitrag, aus dem die Datei entstanden ist, und den Untertiteln, die Kino darunter gepostet hat. Das lässt sich nicht rückgängig machen.",
+  "File deleted": "Datei gelöscht",
+  "On this computer": "Auf diesem Computer",
+  "{{n}} min": "{{n}} Min.",
+  "Added {{date}}": "Hinzugefügt am {{date}}"
 }
