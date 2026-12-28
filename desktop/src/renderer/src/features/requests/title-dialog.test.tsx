@@ -224,10 +224,8 @@ it("stays on a title when a later read of the requests fails", async () => {
   await click(`Delete ${file.name}`);
   await click("Delete");
 
-  await vi.waitFor(() => {
-    expect(failing).toBe(true);
-  });
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  // The list says that the read failed, and keeps what it had.
+  expect(await screen.findByText("not now")).toBeDefined();
   expect(screen.getByRole("dialog", { name: "Asked Film" })).toBeDefined();
 });
 

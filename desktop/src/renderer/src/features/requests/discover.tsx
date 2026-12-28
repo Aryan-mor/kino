@@ -30,6 +30,7 @@ const Results = ({ search, onPage }: { search: Search; onPage: (page: number) =>
   }
   return (
     <>
+      {error && <ErrorNote>{messageOf(error)}</ErrorNote>}
       {data.items.length === 0 ? (
         <EmptyNote>{t("Nothing found")}</EmptyNote>
       ) : (

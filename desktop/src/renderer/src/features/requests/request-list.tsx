@@ -50,6 +50,7 @@ export const RequestList = () => {
   const shown = requestsIn(filter);
   return (
     <Section title={t("Requests")}>
+      {error && <ErrorNote>{messageOf(error)}</ErrorNote>}
       <ApprovalSwitch required={data.approvalRequired} />
       <Tabs value={filter} onValueChange={setFilter}>
         <TabsList className="h-auto flex-wrap">
