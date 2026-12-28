@@ -1,30 +1,27 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { playerCandidates, streamAddress } from "./player";
 
-const session = vi.hoisted(() => ({ request: vi.fn(), serviceAddress: vi.fn() }));
+const session = vi.hoisted(() => ({ requestFrom: vi.fn() }));
 
 vi.mock("./session", () => session);
 
-const answer = (path: string) => Promise.resolve({ status: 200, body: { path } });
-
 describe("streamAddress", () => {
-  beforeEach(() => {
-    session.serviceAddress.mockReset().mockReturnValue("http://home:8099");
-  });
-
-  it("puts the path on the connected service, with any token", async () => {
-    session.request.mockReturnValue(answer("/s/a.b~c/77/9"));
+  it("puts the path on the service that answered, with any token", async () => {
+    session.requestFrom.mockResolvedValue({
+      answer: { status: 200, body: { path: "/s/a.b~c/77/9" } },
+      from: "http://home:8099",
+    });
 
     await expect(streamAddress("x")).resolves.toBe("http://home:8099/s/a.b~c/77/9");
   });
 
-  it("gives nothing to another service than the one that answered", async () => {
-    session.request.mockImplementation(() => {
-      session.serviceAddress.mockReturnValue("http://other:8099");
-      return answer("/s/secret/77/9");
+  it("says why the service refused", async () => {
+    session.requestFrom.mockResolvedValue({
+      answer: { status: 404, body: { error: "not in the library" } },
+      from: "http://home:8099",
     });
 
-    await expect(streamAddress("x")).rejects.toThrow("changed");
+    await expect(streamAddress("x")).rejects.toThrow("not in the library");
   });
 });
 

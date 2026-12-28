@@ -72,18 +72,30 @@ const currentCode = async () => {
   return known?.code ?? null;
 };
 
-/** Sends a request from the window. The code is added here, so the window never holds it. */
-export const request = async (wanted: ServiceRequest): Promise<ServiceResponse> => {
+const sendNow = async (code: string | null, wanted: ServiceRequest) => {
+  const from = address();
+  return { answer: await send(from, code, wanted), from };
+};
+
+/**
+ * Sends a request and also tells which service answered it, for an answer that only makes sense
+ * there. The person can change the server while a request runs.
+ */
+export const requestFrom = async (wanted: ServiceRequest) => {
   const code = await currentCode();
-  const answer = await send(address(), code, wanted);
-  if (answer.status !== 403) {
-    return answer;
+  const first = await sendNow(code, wanted);
+  if (first.answer.status !== 403) {
+    return first;
   }
   // The service may have been installed again with a new code. Every other refusal stays the same.
   await connect();
   const fresh = await currentCode();
-  return fresh === code ? answer : send(address(), fresh, wanted);
+  return fresh === code ? first : sendNow(fresh, wanted);
 };
+
+/** Sends a request from the window. The code is added here, so the window never holds it. */
+export const request = async (wanted: ServiceRequest): Promise<ServiceResponse> =>
+  (await requestFrom(wanted)).answer;
 
 /** Switches to a service on another computer. It is only kept when the service accepts the code. */
 export const connectRemote = async (server: RemoteServer): Promise<Connection> => {

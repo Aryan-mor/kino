@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { request, serviceAddress } from "./session";
+import { requestFrom } from "./session";
 
 const WINDOWS_PLAYERS = [
   "VideoLAN\\VLC\\vlc.exe",
@@ -51,20 +51,16 @@ const refusalSchema = z.object({ error: z.string() });
 
 /** The address of a file on the service the app is connected to, which may be another computer. */
 export const streamAddress = async (id: string) => {
-  const service = serviceAddress();
-  const { status, body } = await request({
+  const { answer, from } = await requestFrom({
     method: "GET",
     path: `/panel/explore/files/${id}/stream`,
   });
-  // The path holds the token of the service that answered. Another one must never get it.
-  if (serviceAddress() !== service) {
-    throw new Error("The server was changed. Try again.");
-  }
-  if (status !== 200) {
-    const refusal = refusalSchema.safeParse(body).data?.error;
+  if (answer.status !== 200) {
+    const refusal = refusalSchema.safeParse(answer.body).data?.error;
     throw new Error(refusal ?? "The service does not answer.");
   }
-  return new URL(streamSchema.parse(body).path, service).toString();
+  // The path holds the token of the service that answered, so only that one may get it.
+  return new URL(streamSchema.parse(answer.body).path, from).toString();
 };
 
 /** Opens a file of the library in a video player. False means this computer has none. */
