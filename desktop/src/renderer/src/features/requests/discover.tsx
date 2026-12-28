@@ -12,6 +12,7 @@ import { messageOf, useAction } from "@/hooks/use-action";
 import { useSettled } from "@/hooks/use-settled";
 import { t } from "@/lib/i18n";
 import { create } from "@/lib/service";
+import { AnotherButton } from "./another-button";
 import { FilesDialog } from "./files-dialog";
 import { useDiscover, useRefreshRequests, type Search } from "./queries";
 import { RequestStatusBadge } from "./request-status";
@@ -84,13 +85,24 @@ const RequestShowButton = ({ item }: { item: Discovered }) => (
   />
 );
 
+/** A film that is here can be searched anew, or one of the files Telegram has now picked. */
+const OwnedMovieButtons = ({ item }: { item: Discovered }) => {
+  const searching = item.requestStatus === "pending" || item.requestStatus === "searching";
+  return (
+    <>
+      {!searching && <AnotherButton {...item} />}
+      <FilesDialog movie={item} />
+    </>
+  );
+};
+
 /**
- * The button that fits a title. A film in the library offers another file, and otherwise it is off
+ * The button that fits a title. A film in the library offers a new file, and otherwise it is off
  * when there is nothing to ask for.
  */
 const AskButton = ({ item }: { item: Discovered }) => {
   if (item.mediaType === "movie" && item.inLibrary) {
-    return <FilesDialog movie={item} />;
+    return <OwnedMovieButtons item={item} />;
   }
   if (!canRequest(item)) {
     return <RequestButton item={item} disabled />;

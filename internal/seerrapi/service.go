@@ -98,6 +98,9 @@ type NewRequest struct {
 	Future *bool
 	// Again also gets removed episodes of a request that is still searched.
 	Again bool
+	// Another asks for one more file of a film the library holds, other than those it has. It
+	// needs Again.
+	Another bool
 	// UserID is who asks. An administrator never waits for approval.
 	UserID string
 	Admin  bool
@@ -142,8 +145,12 @@ func (s *Service) Create(ctx context.Context, n NewRequest) (Request, error) {
 	asked := numbersOf(want.Seasons)
 	back := have.request.back(asked)
 	how.again = how.again || len(back) > 0
+	if n.Another && n.Type == Movie && have.title != nil {
+		how.another = have.title.Files
+	}
 	saved, fresh, err := s.store.save(ctx, want, how, func(seasons []Season) bool {
-		return have.follow.complete(have.title, seasons, s.today())
+		// A film another file is looked for stays open, also when somebody asks for it once more.
+		return have.request.Another == nil && have.follow.complete(have.title, seasons, s.today())
 	})
 	if err != nil {
 		return Request{}, fmt.Errorf("keep the request: %w", err)

@@ -187,3 +187,20 @@ func TestLoadPrefersTheFile(t *testing.T) {
 		t.Fatalf("onlyCAM = %+v", onlyCAM)
 	}
 }
+
+func TestIsForeignHardSub(t *testing.T) {
+	for name, want := range map[string]bool{
+		"Film.2026.1080p.HC.WEBRip.mkv":   true,
+		"Film.2026.720p.KORSUB.HDRip.mkv": true,
+		"Film 2026 [HC-Sub] 1080p.mp4":    true,
+		"Film.2026.KOR.HardSub.mkv":       true,
+		"Film.2026.1080p.WEB-DL.mkv":      false,
+		"Film.2026.HardSub.Persian.mkv":   false,
+		"HCA.Andersen.2026.1080p.mkv":     false,
+		"The.Office.THC.2026.1080p.mkv":   false,
+	} {
+		if got := IsForeignHardSub(name, ""); got != want {
+			t.Errorf("%q: %v", name, got)
+		}
+	}
+}

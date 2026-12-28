@@ -192,14 +192,24 @@ func (p *picker) release(id int, key string, hit tguser.SearchHit) {
 
 // take notes which film the file is, before the library sees it, and copies it.
 func (p *picker) take(ctx context.Context, id int, hit tguser.SearchHit) error {
-	folder, err := p.folder(ctx, id)
-	if err != nil {
-		return err
-	}
-	if err := p.cat.PickDoc(ctx, hit.DocID, id, folder); err != nil {
+	if err := p.Keep(ctx, id, hit.DocID); err != nil {
 		return err
 	}
 	return p.search.Take(tguser.Prioritise(ctx), hit)
+}
+
+// Keep notes that a document is a file of this film, and in which folder the film is.
+func (p *picker) Keep(ctx context.Context, tmdb int, docID int64) error {
+	folder, err := p.folder(ctx, tmdb)
+	if err != nil {
+		return err
+	}
+	return p.cat.PickDoc(ctx, docID, tmdb, folder)
+}
+
+// HoldsFile reports that the library has this file now.
+func (p *picker) HoldsFile(ctx context.Context, docID int64, name string, size int64) (bool, error) {
+	return p.cat.HoldsFile(ctx, docID, name, size)
 }
 
 func pickAnswer(w http.ResponseWriter, body any) {

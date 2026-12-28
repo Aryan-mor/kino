@@ -150,11 +150,20 @@ export const changes = {
   },
 };
 
-/** Answers a path such as "/panel/movies/4/files" or "…/take". */
+/** Answers a path such as "/panel/movies/4/files", "…/take" or "…/another". */
 export const filesFor = (pathname) => {
-  const [, verb] = /^\/panel\/movies\/\d+\/(files|take)$/.exec(pathname) ?? [];
+  const [, id, verb] = /^\/panel\/movies\/(\d+)\/(files|take|another)$/.exec(pathname) ?? [];
   if (!verb) {
     return undefined;
+  }
+  if (verb === "another") {
+    return () => {
+      const made = requests.find(({ tmdbId }) => tmdbId === Number(id));
+      if (made) {
+        made.status = "searching";
+      }
+      return { ok: true };
+    };
   }
   const file = (id, name, size, more) => ({ id, name, size, caption: "", quality: "", ...more });
   const items = [

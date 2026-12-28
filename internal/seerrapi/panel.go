@@ -34,6 +34,7 @@ func (p *Panel) Mount(mux *http.ServeMux, prefix string, guard func(http.Handler
 	mux.HandleFunc("POST "+prefix+"/requests/approval", guard(p.handleApproval))
 	mux.HandleFunc("POST "+prefix+"/requests/{id}/again", guard(p.handleAgain))
 	mux.HandleFunc("POST "+prefix+"/requests/{id}/future", guard(p.handleFuture))
+	mux.HandleFunc("POST "+prefix+"/movies/{tmdb}/another", guard(p.handleAnother))
 	mux.HandleFunc("GET "+prefix+"/discover", guard(p.handleDiscover))
 	mux.HandleFunc("GET "+prefix+"/shows/{tmdb}/seasons", guard(p.handleSeasons))
 }
@@ -294,6 +295,20 @@ func (p *Panel) handleAgain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := p.Service.Again(r.Context(), int64(intOf(r.PathValue("id"), 0)), admin.ID); err != nil {
+		p.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// handleAnother looks for one more file of a film that is in the library.
+func (p *Panel) handleAnother(w http.ResponseWriter, r *http.Request) {
+	admin, err := p.admin(r.Context())
+	if err != nil {
+		p.fail(w, err)
+		return
+	}
+	if _, err := p.Service.Another(r.Context(), intOf(r.PathValue("tmdb"), 0), admin.ID); err != nil {
 		p.fail(w, err)
 		return
 	}

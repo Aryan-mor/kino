@@ -56,6 +56,10 @@ func queryOf(r seerrapi.Request) tgsearch.Query {
 	for _, e := range r.Back {
 		q.Back = append(q.Back, tgsearch.Episode{Season: e.Season, Number: e.Number})
 	}
+	q.Another = r.Another != nil
+	for _, f := range r.Another {
+		q.Held = append(q.Held, tgsearch.FileID(f))
+	}
 	return q
 }
 
@@ -133,8 +137,24 @@ func (q *requestQueue) report(ctx context.Context, query tgsearch.Query, o tgsea
 		kind = seerrapi.Movie
 	}
 	status, message := requestState(o)
+	if query.Another && o != tgsearch.Stopped {
+		status, message = anotherState(o)
+	}
 	if err := q.queue.SetStatus(ctx, kind, query.TMDB, status, message); err != nil {
 		q.log.Warn("cannot update a request", "tmdb", query.TMDB, "err", err)
+	}
+}
+
+// anotherState is requestState for a film the library holds and another file is looked for. It goes
+// on searching until one arrives.
+func anotherState(o tgsearch.Outcome) (seerrapi.Status, string) {
+	switch o {
+	case tgsearch.Searching:
+		return seerrapi.Searching, "Searching Telegram"
+	case tgsearch.Copied, tgsearch.Have:
+		return seerrapi.Searching, "Found another file. It is being added to the library"
+	default:
+		return seerrapi.Searching, "No other file yet. Kino keeps looking"
 	}
 }
 

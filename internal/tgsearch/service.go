@@ -48,6 +48,10 @@ type Query struct {
 	// Back are episodes a person just asked for that were in the library and left it. They are copied
 	// again however short ago they were copied before.
 	Back []Episode
+	// Another asks for one more file of a film the library holds. Held are the files it had then,
+	// and none of them is copied again.
+	Another bool
+	Held    []FileID `json:"-"`
 }
 
 // Episode is one episode of a series.
@@ -189,6 +193,8 @@ type Service struct {
 		OpenStart(ctx context.Context, src catalog.Source, hit tguser.StartHit) ([]tguser.Post, error)
 		FinishStart(ctx context.Context, src catalog.Source, hit tguser.StartHit, posts []tguser.Post) error
 	}
+	// Shelf is the library, as far as a search for another file needs it. Nil turns that search off.
+	Shelf Shelf
 	// Scan asks Seerr to notice a file once it is in the library. Nil skips it.
 	Scan func(ctx context.Context) error
 	// Now and Sleep are for tests.
@@ -560,6 +566,9 @@ func (s *Service) report(ctx context.Context, q Query, o Outcome) {
 
 // searchOne looks for one title in every place, until one of them has it.
 func (s *Service) searchOne(ctx context.Context, q Query, searches, copied *int) (Outcome, []stepNote) {
+	if q.Another {
+		return s.searchAnother(ctx, q, searches, copied)
+	}
 	before := *copied
 	var notes []stepNote
 	direct := func() Outcome {

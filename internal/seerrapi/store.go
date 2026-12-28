@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/Aryan-mor/kino/internal/jfapi"
 )
 
 const schema = `
@@ -36,7 +38,7 @@ CREATE TABLE IF NOT EXISTS request_approvals (
 	state      TEXT NOT NULL CHECK (state IN ('waiting', 'declined'))
 );
 CREATE TABLE IF NOT EXISTS seerr_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
-` + followSchema
+` + followSchema + anotherSchema
 
 // MediaType is what a request is about.
 type MediaType string
@@ -102,6 +104,8 @@ type Request struct {
 	Updated     time.Time
 	// Future adds the seasons that come out later than it was turned on.
 	Future bool
+	// Another is set while a file other than these is looked for, for a film the library holds.
+	Another []jfapi.TitleFile
 	Progress
 
 	futureSince time.Time
@@ -129,13 +133,14 @@ func openStore(ctx context.Context, db *sql.DB) (*store, error) {
 
 const columns = `id, media_type, tmdb_id, title, year, poster_path, seasons_json, status, status_message, requested_by, created_at, updated_at,
 	COALESCE((SELECT state FROM request_approvals WHERE request_id=requests.id), ''),
-	COALESCE((SELECT future FROM request_follows WHERE request_id=requests.id), 0)`
+	COALESCE((SELECT future FROM request_follows WHERE request_id=requests.id), 0),
+	COALESCE((SELECT had_json FROM request_another WHERE request_id=requests.id), '')`
 
 func scanRequest(row interface{ Scan(...any) error }) (Request, error) {
 	var r Request
-	var seasons string
+	var seasons, another string
 	var created, updated, future int64
-	err := row.Scan(&r.ID, &r.Type, &r.TMDB, &r.Title, &r.Year, &r.PosterPath, &seasons, &r.Status, &r.Message, &r.RequestedBy, &created, &updated, &r.Approval, &future)
+	err := row.Scan(&r.ID, &r.Type, &r.TMDB, &r.Title, &r.Year, &r.PosterPath, &seasons, &r.Status, &r.Message, &r.RequestedBy, &created, &updated, &r.Approval, &future, &another)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Request{}, ErrNotFound
 	}
@@ -146,6 +151,11 @@ func scanRequest(row interface{ Scan(...any) error }) (Request, error) {
 	r.Future, r.futureSince = future != 0, time.Unix(future, 0).UTC()
 	if r.Approval != "" && r.Status != Available {
 		r.Status = r.Approval
+	}
+	if another != "" {
+		if err := json.Unmarshal([]byte(another), &r.Another); err != nil {
+			return Request{}, err
+		}
 	}
 	return r, json.Unmarshal([]byte(seasons), &r.Seasons)
 }
@@ -183,6 +193,8 @@ type asking struct {
 	// future decides about the seasons that come out later. Nil keeps what was decided before, and
 	// follows a series that is asked for as a whole.
 	future *bool
+	// another are the files of a film that another one is asked beside. Empty asks for no such thing.
+	another []jfapi.TitleFile
 }
 
 // save adds a request. There is one per title, so asking again adds the new seasons to it. inLibrary
@@ -265,6 +277,12 @@ func (s *store) save(ctx context.Context, want Request, how asking, inLibrary fu
 	}
 	if err != nil {
 		return Request{}, false, err
+	}
+	if len(how.another) > 0 {
+		if err := lookForAnother(ctx, tx, saved.ID, how.another); err != nil {
+			return Request{}, false, err
+		}
+		saved.Another = how.another
 	}
 	// The row was read before its approval changed.
 	saved.Approval, saved.Status, saved.Future = want.Approval, want.Status, want.Future
@@ -409,7 +427,7 @@ func (s *store) wants(ctx context.Context, key mediaKey) (bool, error) {
 }
 
 func (s *store) delete(ctx context.Context, id int64) error {
-	for _, table := range []string{"request_approvals", "request_follows", "request_episodes"} {
+	for _, table := range []string{"request_approvals", "request_follows", "request_episodes", "request_another"} {
 		if _, err := s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE request_id=?`, id); err != nil {
 			return err
 		}
