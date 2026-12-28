@@ -19,6 +19,7 @@ const SET_APPROVAL = "POST /panel/requests/approval";
 const FILES_OF_SIXTH = "POST /panel/movies/6/files";
 const TAKE_FOR_SIXTH = "POST /panel/movies/6/take";
 const ANOTHER_OF_SIXTH = "POST /panel/movies/6/another";
+const LIBRARY_FILES = "POST /panel/explore/files";
 
 const INFO = {
   standalone: true,
@@ -59,6 +60,10 @@ const show = (answers: Parameters<typeof fakeService>[0], info: object = INFO) =
   );
   return service;
 };
+
+const heldFile = () => ({
+  body: { items: [{ id: "a".repeat(32), name: "held.mkv", addedAt: "2026-01-31T12:00:00Z" }] },
+});
 
 beforeEach(fakeResizeObserver);
 // jsdom has no layout, so it cannot scroll.
@@ -133,6 +138,7 @@ it("searches for a title and requests it with the keys the service reads", async
   const service = show({
     [READ_REQUESTS]: () => ({ body: { items: [] } }),
     [DISCOVER]: searched([found, owned]),
+    [LIBRARY_FILES]: heldFile,
   });
 
   await userEvent.type(await screen.findByLabelText("Search for a film or series"), "new & #1");
@@ -141,7 +147,10 @@ it("searches for a title and requests it with the keys the service reads", async
   expect(service.sentTo("/panel/requests")).toEqual([found]);
   // A film in the library is not requested again, it is offered another file.
   expect(screen.queryByRole("button", { name: "Request Owned Film" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Find another file of Owned Film" })).toBeDefined();
+  await userEvent.click(screen.getByRole("button", { name: "Owned Film" }));
+  expect(
+    await screen.findByRole("button", { name: "Find another file of Owned Film" }),
+  ).toBeDefined();
   expect(screen.getByRole("button", { name: "Find a new version of Owned Film" })).toBeDefined();
   const searches = service.asked.filter(
     ({ path }) => path.startsWith("/panel/discover") && !isTrending(path),
@@ -155,6 +164,7 @@ it("adds the picked file of a film that is in the library", async () => {
   const service = show({
     [READ_REQUESTS]: () => ({ body: { items: [] } }),
     [DISCOVER]: searched([owned]),
+    [LIBRARY_FILES]: heldFile,
     [FILES_OF_SIXTH]: () => ({
       body: { items: [file("1-2", "better.mkv"), file("1-3", "held.mkv", { have: true })] },
     }),
@@ -162,6 +172,7 @@ it("adds the picked file of a film that is in the library", async () => {
   });
 
   await userEvent.type(await screen.findByLabelText("Search for a film or series"), "owned");
+  await userEvent.click(await screen.findByRole("button", { name: "Owned Film" }));
   await userEvent.click(
     await screen.findByRole("button", { name: "Find another file of Owned Film" }),
   );
@@ -196,11 +207,14 @@ it("searches anew for a film that is here, from its request", async () => {
 it("offers no new search for a film that is being searched anew", async () => {
   const owned = { mediaType: "movie", tmdbId: 6, title: "Owned Film", inLibrary: true };
   show({
-    [READ_REQUESTS]: () => ({ body: { items: [] } }),
     [DISCOVER]: searched([{ ...owned, requestStatus: "searching" }]),
+    [READ_REQUESTS]: () => ({ body: { items: [request(6, "Owned Film", "searching")] } }),
+    [LIBRARY_FILES]: heldFile,
   });
 
   await userEvent.type(await screen.findByLabelText("Search for a film or series"), "owned");
+  const results = await screen.findByRole("heading", { level: 3, name: "Owned Film" });
+  await userEvent.click(within(results).getByRole("button"));
 
   expect(
     await screen.findByRole("button", { name: "Find another file of Owned Film" }),
@@ -280,7 +294,10 @@ it("requests a new season of a show and not the ones it has", async () => {
   });
 
   await userEvent.type(await screen.findByLabelText("Search for a film or series"), "new");
-  await userEvent.click(await screen.findByRole("button", { name: "Request New Show" }));
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Request a new season of New Show" }),
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Choose seasons" }));
   await userEvent.click(await screen.findByRole("checkbox", { name: "Also future seasons" }));
   await userEvent.click(screen.getByRole("button", { name: "Request" }));
 

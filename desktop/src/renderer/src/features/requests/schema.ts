@@ -104,3 +104,34 @@ export type RequestStatus = z.infer<typeof status>;
 export type MediaType = z.infer<typeof mediaType>;
 export type MediaRequest = z.infer<typeof requestSchema>;
 export type Discovered = z.infer<typeof discoveredSchema>;
+/** What names a title, wherever it was found. */
+export type TitleRef = Pick<
+  Discovered,
+  "mediaType" | "tmdbId" | "title" | "year" | "posterPath"
+> & {
+  overview?: string;
+};
+
+const libraryFileSchema = z.object({
+  id: z.string(),
+  /** Zero for a film. */
+  season: number,
+  episode: number,
+  name: text,
+  quality: text,
+  size: number,
+  seconds: number,
+  addedAt: z.string(),
+  /** Languages inside the file, as three-letter codes. */
+  audio: list(z.string()),
+  subtitles: list(z.string()),
+  /** Subtitles kept beside the file. */
+  extraSubtitles: list(z.string()),
+  /** The file is in the library channel, so it can be deleted. */
+  deletable: flag,
+});
+
+/** Files the library has of one title. */
+export const libraryFilesSchema = z.object({ items: list(libraryFileSchema) });
+
+export type LibraryFile = z.infer<typeof libraryFileSchema>;

@@ -8,7 +8,8 @@ import { write } from "@/lib/service";
 import { useRefreshRequests, useRequests } from "./queries";
 import { statusNames } from "./request-status";
 import { RequestTable } from "./request-table";
-import { REQUEST_STATUSES } from "./schema";
+import { REQUEST_STATUSES, type TitleRef } from "./schema";
+import { TitleDialog } from "./title-dialog";
 
 const FILTERS = ["all", ...REQUEST_STATUSES] as const;
 
@@ -37,11 +38,11 @@ const ApprovalSwitch = ({ required }: { required: boolean }) => {
 export const RequestList = () => {
   const { data, error } = useRequests();
   const [filter, setFilter] = useState<string>("all");
-  if (error) {
-    return <ErrorNote>{messageOf(error)}</ErrorNote>;
-  }
+  // Kept here, not in a row: a row leaves its tab when the status of its request changes.
+  const [opened, setOpened] = useState<TitleRef | null>(null);
+  // A read that fails later keeps what is shown, and the dialog that is open over it.
   if (!data) {
-    return null;
+    return error && <ErrorNote>{messageOf(error)}</ErrorNote>;
   }
   const requestsIn = (tab: string) =>
     tab === "all" ? data.items : data.items.filter(({ status }) => status === tab);
@@ -49,6 +50,7 @@ export const RequestList = () => {
   const shown = requestsIn(filter);
   return (
     <Section title={t("Requests")}>
+      {error && <ErrorNote>{messageOf(error)}</ErrorNote>}
       <ApprovalSwitch required={data.approvalRequired} />
       <Tabs value={filter} onValueChange={setFilter}>
         <TabsList className="h-auto flex-wrap">
@@ -63,12 +65,21 @@ export const RequestList = () => {
         </TabsList>
         <TabsContent value={filter}>
           {shown.length > 0 ? (
-            <RequestTable requests={shown} />
+            <RequestTable requests={shown} onOpen={setOpened} />
           ) : (
             <EmptyNote>{t("No requests here. Search for a title above to add one.")}</EmptyNote>
           )}
         </TabsContent>
       </Tabs>
+      {opened && (
+        <TitleDialog
+          title={opened}
+          open
+          onOpenChange={() => {
+            setOpened(null);
+          }}
+        />
+      )}
     </Section>
   );
 };

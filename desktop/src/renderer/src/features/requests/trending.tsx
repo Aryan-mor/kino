@@ -4,9 +4,9 @@ import { Pages } from "@/components/pages";
 import { Button } from "@/components/ui/button";
 import { messageOf } from "@/hooks/use-action";
 import { t } from "@/lib/i18n";
-import { TitleGrid } from "./discover";
 import { useTrending } from "./queries";
 import type { MediaType } from "./schema";
+import { TitleGrid } from "./title-card";
 
 const SHOWN = 6;
 
@@ -43,7 +43,11 @@ export const TrendingList = ({ type, page = 1, limit, onPage }: TrendingListProp
   }
   return (
     <>
-      <TitleGrid items={data.items.slice(0, limit)} busy={isPlaceholderData} />
+      <TitleGrid
+        items={data.items.slice(0, limit)}
+        busy={isPlaceholderData}
+        oneRow={limit !== undefined}
+      />
       {onPage && data.pages > 1 && (
         <Pages page={page} pages={data.pages} disabled={isPlaceholderData} onPage={onPage} />
       )}

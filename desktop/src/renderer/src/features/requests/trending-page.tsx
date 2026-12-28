@@ -24,7 +24,7 @@ export const TrendingPage = () => {
       <Button asChild size="sm" variant="outline">
         <Link to="/requests">
           <ArrowLeft />
-          {t("Requests")}
+          {t("Explore")}
         </Link>
       </Button>
       <BuiltInOnly>

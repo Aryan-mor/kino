@@ -7,7 +7,6 @@ import {
   HardDrive,
   Home,
   Images,
-  Inbox,
   Languages,
   Radio,
   Rss,
@@ -75,8 +74,7 @@ export const navigation = (state: ServiceState): NavGroup[] => [
     title: t("General"),
     items: [
       { path: "/", label: t("Overview"), icon: Home },
-      { path: "/requests", label: t("Requests"), icon: Inbox },
-      { path: "/explore", label: t("Explore"), icon: Compass },
+      { path: "/requests", label: t("Explore"), icon: Compass },
       { path: "/home-videos", label: t("Home videos"), icon: Images },
     ],
   },

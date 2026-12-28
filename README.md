@@ -432,8 +432,7 @@ service.
 | Page | Use it to |
 |---|---|
 | Overview | See the library, the bots, the requests and the cache, and connect a player |
-| Requests | Search for a film or series, request it, follow the search, and see what is trending. For a film you already have, **Find a new version** goes on searching until another file of it arrives, and **Find another file** lists what Telegram has now to pick from. The new file is added beside yours |
-| Explore | See the requests that are in the library and what each file holds: size, quality, sound and subtitles. **Play** opens a file in VLC, mpv, MPC or PotPlayer. Deleting a file removes every copy of it from your Telegram channel for good |
+| Explore | Search for any film or series. Posters show what you have and what you can request. A film opens to its files: **Play** opens one in VLC, mpv, MPC or PotPlayer, deleting removes every copy of it from your Telegram channel for good, **Find a new version** goes on searching until another file arrives, and **Find another file** lists what Telegram has now. A show opens to its seasons: play an episode, or request a season. Without a search, the page lists the requests and what is trending |
 | Channel | Change the library channel |
 | Mirrors | Create a channel, or add one you already have, and choose what is copied there |
 | Shared library | Share the library with another group. Under **Advanced**, [use it with another Telegram account](#another-telegram-account) |
@@ -759,10 +758,10 @@ Kino follows a requested series. It asks TMDB once a day what is new, and search
 requested seasons that aired and is not in the library. In the app you pick the seasons, and with **Also
 future seasons** the ones that come out later are added too. A series requested as a whole in a player gets
 its future seasons as well. An episode that was in the library and is gone is not downloaded on its own, because
-you may have removed it on purpose. **Get again** on the Requests page, or requesting the season again, brings
+you may have removed it on purpose. **Get again** on the Explore page, or requesting the season again, brings
 it back. Requests from before this version keep their seasons, and you turn on future seasons for each.
 
-To decide what is searched, turn on **Approve requests of other users** on the Requests page of the app.
+To decide what is searched, turn on **Approve requests of other users** on the Explore page of the app.
 Requests of people who are not administrators then wait until you approve or decline them, there or in a
 player that manages Seerr requests. New seasons of such a request wait too.
 

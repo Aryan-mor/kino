@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Episode, MediaType } from "./schema";
 
-const POSTERS = "https://image.tmdb.org/t/p/w154";
+const POSTERS = "https://image.tmdb.org/t/p/";
 
 interface TitleProps {
   mediaType: MediaType;
@@ -28,11 +28,13 @@ export const episodeCode = ({ season, episode }: Episode) =>
 interface PosterProps {
   mediaType: MediaType;
   posterPath: string;
+  /** For a poster shown wide, which needs more pixels. */
+  large?: boolean;
   className?: string;
 }
 
 /** The poster of a title, or an icon when it has none. The title stands beside it. */
-export const Poster = ({ mediaType, posterPath, className }: PosterProps) => {
+export const Poster = ({ mediaType, posterPath, large, className }: PosterProps) => {
   const Icon = mediaType === "movie" ? Film : Tv;
   return (
     <div
@@ -45,7 +47,7 @@ export const Poster = ({ mediaType, posterPath, className }: PosterProps) => {
         <Icon className="size-4" />
       ) : (
         <img
-          src={`${POSTERS}${posterPath}`}
+          src={`${POSTERS}${large ? "w342" : "w154"}${posterPath}`}
           alt=""
           loading="lazy"
           className="size-full object-cover"
