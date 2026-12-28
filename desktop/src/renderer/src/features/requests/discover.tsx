@@ -20,11 +20,13 @@ const Results = ({ search, onPage }: { search: Search; onPage: (page: number) =>
   if (search.query === "") {
     return null;
   }
-  if (error) {
-    return <ErrorNote>{messageOf(error)}</ErrorNote>;
-  }
+  // A read that fails later keeps what is shown, and the dialog that is open over it.
   if (!data) {
-    return <EmptyNote>{t("Loading")}</EmptyNote>;
+    return error ? (
+      <ErrorNote>{messageOf(error)}</ErrorNote>
+    ) : (
+      <EmptyNote>{t("Loading")}</EmptyNote>
+    );
   }
   return (
     <>

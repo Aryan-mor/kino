@@ -40,11 +40,9 @@ export const RequestList = () => {
   const [filter, setFilter] = useState<string>("all");
   // Kept here, not in a row: a row leaves its tab when the status of its request changes.
   const [opened, setOpened] = useState<TitleRef | null>(null);
-  if (error) {
-    return <ErrorNote>{messageOf(error)}</ErrorNote>;
-  }
+  // A read that fails later keeps what is shown, and the dialog that is open over it.
   if (!data) {
-    return null;
+    return error && <ErrorNote>{messageOf(error)}</ErrorNote>;
   }
   const requestsIn = (tab: string) =>
     tab === "all" ? data.items : data.items.filter(({ status }) => status === tab);

@@ -187,6 +187,50 @@ it("stays on a title whose request leaves the tab it was opened from", async () 
   expect(screen.getByRole("dialog", { name: "Lost Film" })).toBeDefined();
 });
 
+it("stays on a title when a later read of the requests fails", async () => {
+  let failing = false;
+  show(
+    {},
+    {
+      request: (wanted) => {
+        const bodies: Record<string, object> = {
+          "/panel/kino-info": {
+            standalone: true,
+            tmdbConfigured: true,
+            library: {},
+            requests: {},
+            cache: {},
+          },
+          "/panel/requests": {
+            items: [asked({ ...film, title: "Asked Film" }, { seasons: [] })],
+          },
+          "/panel/explore/files": { items: [file] },
+        };
+        const isList = wanted.method === "GET" && wanted.path === "/panel/requests";
+        if (wanted.method === "DELETE") {
+          failing = true;
+        }
+        return Promise.resolve(
+          isList && failing
+            ? { status: 500, body: { error: "not now" } }
+            : { status: 200, body: bodies[wanted.path] ?? { items: [] } },
+        );
+      },
+    },
+  );
+
+  await click("Asked Film");
+  // Deleting reads the requests again, and that read fails.
+  await click(`Delete ${file.name}`);
+  await click("Delete");
+
+  await vi.waitFor(() => {
+    expect(failing).toBe(true);
+  });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(screen.getByRole("dialog", { name: "Asked Film" })).toBeDefined();
+});
+
 it("deletes a file only after a yes, and stays on the title", async () => {
   const service = show({ found: [film] });
   const deletes = () => service.asked.filter((one) => `${one.method} ${one.path}` === DELETE_FILE);
