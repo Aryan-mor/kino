@@ -17,6 +17,15 @@ type Title struct {
 	TMDB    int
 	Added   time.Time
 	Seasons []SeasonCount
+	// Files are the files of a film.
+	Files []TitleFile
+}
+
+// TitleFile names one file of a film, so that another one can be told from it.
+type TitleFile struct {
+	Doc  int64  `json:"doc"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
 }
 
 // SeasonCount is how much of a season is in the library. Total is zero when TMDB was not asked.
@@ -42,6 +51,9 @@ func (s *Server) Titles(ctx context.Context) ([]Title, error) {
 			t := Title{ID: n.ID, Series: n.Kind == kindSeries, Name: n.Name, Year: n.Year, TMDB: s.details.tmdbID(n), Added: n.Added}
 			if t.Series {
 				t.Seasons = s.seasonCounts(n)
+			}
+			for _, v := range n.Files {
+				t.Files = append(t.Files, TitleFile{Doc: v.File.DocID, Name: v.File.FileName, Size: v.File.Size})
 			}
 			out = append(out, t)
 		}

@@ -74,17 +74,11 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 		if s.refusedTooOften(ctx, tag) {
 			return false, false
 		}
-		if st, _ := s.seenState(ctx, tag); st == catalog.SeenDone {
-			return true, false
-		}
-		ready, err := s.TG.InReady(ctx, tag)
-		if err != nil {
-			s.warn("telegram search", err)
-			return false, true
-		}
-		if ready {
-			s.markSeen(ctx, tag, catalog.SeenDone)
-			return true, false
+		// The library holds the film already when another file of it is looked for.
+		if !q.Another {
+			if held, stop := s.heldAlready(ctx, tag); held || stop {
+				return held, stop
+			}
 		}
 		for _, link := range post.Links {
 			start := tguser.StartHit{ID: post.MessageID, URL: link}
@@ -101,7 +95,7 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 			}
 			var keep []tguser.Post
 			for _, p := range got {
-				if s.refused(ctx, p.DocID) {
+				if s.refused(ctx, p.DocID) || (q.Another && !s.isAnother(ctx, q, FileID{p.DocID, p.Name, p.Size}, p.Caption)) {
 					continue
 				}
 				file := tguser.SearchHit{
@@ -122,6 +116,9 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 				}
 				keep = append(keep, p)
 			}
+			if q.Another {
+				keep = s.keepOne(ctx, q, keep)
+			}
 			docs := make([]int64, len(keep))
 			for i, p := range keep {
 				docs[i] = p.DocID
@@ -137,7 +134,7 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 			if len(keep) == 0 {
 				continue
 			}
-			s.markSeen(ctx, tag, catalog.SeenDone)
+			s.markSeen(ctx, copiedKey(q), catalog.SeenDone)
 			*copied++
 			s.scanLibrary()
 			if s.Log != nil {
@@ -147,4 +144,20 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 		}
 	}
 	return false, false
+}
+
+// heldAlready reports a film that was copied before or is in the channel.
+func (s *Service) heldAlready(ctx context.Context, tag string) (held, stop bool) {
+	if st, _ := s.seenState(ctx, tag); st == catalog.SeenDone {
+		return true, false
+	}
+	ready, err := s.TG.InReady(ctx, tag)
+	if err != nil {
+		s.warn("telegram search", err)
+		return false, true
+	}
+	if ready {
+		s.markSeen(ctx, tag, catalog.SeenDone)
+	}
+	return ready, false
 }

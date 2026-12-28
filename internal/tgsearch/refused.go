@@ -18,6 +18,8 @@ type copyRec struct {
 	Movie bool    `json:"movie"`
 	Tag   string  `json:"tag"`
 	Docs  []int64 `json:"docs"`
+	// Marker is the mark of a copy on its way, when it is not the tag.
+	Marker string `json:"marker,omitempty"`
 }
 
 func copyKey(docID int64) string { return "tgsearch.copy." + strconv.FormatInt(docID, 10) }
@@ -42,13 +44,24 @@ func (s *Service) noteCopy(ctx context.Context, q Query, tag string, docs ...int
 		return
 	}
 	docs = slices.DeleteFunc(docs, func(id int64) bool { return id == 0 })
-	raw, err := json.Marshal(copyRec{TMDB: q.TMDB, Movie: q.Movie, Tag: tag, Docs: docs})
+	rec := copyRec{TMDB: q.TMDB, Movie: q.Movie, Tag: tag, Docs: docs}
+	if q.Another {
+		rec.Marker = copiedKey(q)
+	}
+	raw, err := json.Marshal(rec)
 	if err != nil {
 		s.warn("store copied file", err)
 		return
 	}
 	for _, id := range docs {
 		s.warn("store copied file", s.Store.SetStateValue(ctx, copyKey(id), string(raw)))
+	}
+}
+
+// forgetCopy drops which search copied a document.
+func (s *Service) forgetCopy(ctx context.Context, docID int64) {
+	if s.Store != nil && docID != 0 {
+		s.warn("forget copied file", s.Store.SetStateValue(ctx, copyKey(docID), ""))
 	}
 }
 
@@ -87,10 +100,13 @@ func (s *Service) dropCopy(ctx context.Context, docID int64, seen map[string]boo
 	}
 	// A copy of several files is counted once, however many of them reported.
 	for _, id := range rec.Docs {
-		s.warn("forget copied file", s.Store.SetStateValue(ctx, copyKey(id), ""))
+		s.forgetCopy(ctx, id)
 	}
 	q := Query{TMDB: rec.TMDB, Movie: rec.Movie}
 	s.forgetTag(ctx, rec.Tag, s.now())
+	if rec.Marker != "" {
+		s.forgetTag(ctx, rec.Marker, s.now())
+	}
 	s.markSeen(ctx, refusedKey(rec.Tag), catalog.SeenTried)
 	s.makeDue(ctx, q)
 	delete(seen, q.Text())

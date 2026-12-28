@@ -16,6 +16,7 @@ import { useAction } from "@/hooks/use-action";
 import { day, joined } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { remove, write } from "@/lib/service";
+import { AnotherButton } from "./another-button";
 import { useRefreshRequests } from "./queries";
 import { RequestStatusBadge } from "./request-status";
 import type { Episode, MediaRequest } from "./schema";
@@ -160,10 +161,12 @@ const FutureOption = ({ id, future }: Pick<MediaRequest, "id" | "future">) => {
 };
 
 const FollowActions = ({ request }: { request: MediaRequest }) => {
-  const { mediaType, title, newSeasons } = request;
+  const { mediaType, title, status, gone, newSeasons } = request;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <AgainButton {...request} />
+      {/* A film that is here can still be a bad copy. */}
+      {mediaType === "movie" && status === "available" && !gone && <AnotherButton {...request} />}
       {newSeasons.length > 0 && (
         <SeasonDialog
           show={request}

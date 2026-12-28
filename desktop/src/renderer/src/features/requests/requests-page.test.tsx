@@ -18,6 +18,7 @@ const FUTURE_SEVENTH = "POST /panel/requests/7/future";
 const SET_APPROVAL = "POST /panel/requests/approval";
 const FILES_OF_SIXTH = "POST /panel/movies/6/files";
 const TAKE_FOR_SIXTH = "POST /panel/movies/6/take";
+const ANOTHER_OF_SIXTH = "POST /panel/movies/6/another";
 
 const INFO = {
   standalone: true,
@@ -141,6 +142,7 @@ it("searches for a title and requests it with the keys the service reads", async
   // A film in the library is not requested again, it is offered another file.
   expect(screen.queryByRole("button", { name: "Request Owned Film" })).toBeNull();
   expect(screen.getByRole("button", { name: "Find another file of Owned Film" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Find a new version of Owned Film" })).toBeDefined();
   const searches = service.asked.filter(
     ({ path }) => path.startsWith("/panel/discover") && !isTrending(path),
   );
@@ -167,6 +169,43 @@ it("adds the picked file of a film that is in the library", async () => {
 
   expect(screen.queryByRole("button", { name: "Add held.mkv" })).toBeNull();
   expect(service.sentTo("/panel/movies/6/take")).toEqual([{ id: "1-2" }]);
+});
+
+it("searches anew for a film that is here, from its request", async () => {
+  const items = [
+    request(6, "Owned Film", "available"),
+    { ...request(8, "Removed Film", "available"), gone: true },
+    { ...request(9, "Owned Show", "available"), mediaType: "tv" },
+    request(10, "Busy Film", "searching"),
+  ];
+  const service = show({
+    [READ_REQUESTS]: () => ({ body: { items } }),
+    [ANOTHER_OF_SIXTH]: () => ({ body: { ok: true } }),
+  });
+
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Find a new version of Owned Film" }),
+  );
+
+  expect(service.asked.some(({ path }) => path === "/panel/movies/6/another")).toBe(true);
+  expect(
+    screen.queryByRole("button", { name: /new version of (Removed|Owned Show|Busy)/ }),
+  ).toBeNull();
+});
+
+it("offers no new search for a film that is being searched anew", async () => {
+  const owned = { mediaType: "movie", tmdbId: 6, title: "Owned Film", inLibrary: true };
+  show({
+    [READ_REQUESTS]: () => ({ body: { items: [] } }),
+    [DISCOVER]: searched([{ ...owned, requestStatus: "searching" }]),
+  });
+
+  await userEvent.type(await screen.findByLabelText("Search for a film or series"), "owned");
+
+  expect(
+    await screen.findByRole("button", { name: "Find another file of Owned Film" }),
+  ).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Find a new version of Owned Film" })).toBeNull();
 });
 
 it("lists what is trending, films before series", async () => {

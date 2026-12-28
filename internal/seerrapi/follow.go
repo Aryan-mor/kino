@@ -188,6 +188,9 @@ func inLibrary(t *jfapi.Title, seasons []Season) []Episode {
 // settle works out how far a request is, and stores what changed: files that arrived, however they
 // got there, finish it, and an episode that aired since opens it again.
 func (s *Service) settle(ctx context.Context, r *Request, t *jfapi.Title, f *follow) error {
+	if r.Another != nil {
+		return s.settleAnother(ctx, r, t)
+	}
 	if r.Type == Movie || f == nil || len(f.seasons) == 0 || len(r.Seasons) == 0 {
 		r.Wanted = numbersOf(r.Seasons)
 		if r.Status != Available && holds(t, r.Seasons) {

@@ -33,6 +33,16 @@ var reSize = regexp.MustCompile(`(?i)\b(4320p|2160p|1440p|1080p|720p|480p|360p|2
 // bounded by release separators or start/end of string.
 var reCAM = regexp.MustCompile(`(?i)(?:^|[.\s_\-\[\(/\|])(?:hd-?cam|hq-?cam|cam-?rip|cam|hd-?ts|ts-?rip|telesync|ts|hd-?tc|telecine|dvd-?scr|bd-?scr|web-?scr|screener|scr|workprint)(?:$|[.\s_\-\]\)/\|])`)
 
+// reForeignHardSub matches the tags of releases with subtitles of another language burned into the
+// picture. A plain "HardSub" is not one of them, because channels write it for wanted subtitles too.
+var reForeignHardSub = regexp.MustCompile(`(?i)(?:^|[.\s_\-\[\(/\|#])(?:hc|hc[.\s_-]?subs?|kor[.\s_-]?(?:hard)?subs?|chn[.\s_-]?(?:hard)?subs?)(?:$|[.\s_\-\]\)/\|])`)
+
+// IsForeignHardSub reports whether a file name or caption says the picture carries burned-in
+// subtitles of another language.
+func IsForeignHardSub(fileName, caption string) bool {
+	return reForeignHardSub.MatchString(fileName) || reForeignHardSub.MatchString(caption)
+}
+
 // Set is the sizes to index and whether CAM/TS/Screener releases are skipped.
 // An empty size list with SkipCAM false means all files, including ones with no size in their name.
 type Set struct {
