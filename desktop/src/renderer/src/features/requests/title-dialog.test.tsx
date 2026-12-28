@@ -224,9 +224,9 @@ it("stays on a title when a later read of the requests fails", async () => {
   await click(`Delete ${file.name}`);
   await click("Delete");
 
-  // The list says that the read failed, and keeps what it had.
-  expect(await screen.findByText("not now")).toBeDefined();
-  expect(screen.getByRole("dialog", { name: "Asked Film" })).toBeDefined();
+  // The dialog stays, and says itself that the read failed: the list behind it cannot be seen.
+  const dialog = screen.getByRole("dialog", { name: "Asked Film" });
+  expect(await within(dialog).findByText("not now")).toBeDefined();
 });
 
 it("deletes a file only after a yes, and stays on the title", async () => {

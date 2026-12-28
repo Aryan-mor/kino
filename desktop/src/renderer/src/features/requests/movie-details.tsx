@@ -34,17 +34,21 @@ export const MovieDetails = ({ movie }: { movie: TitleRef }) => {
       <EmptyNote>{t("Loading")}</EmptyNote>
     );
   }
-  if (data.items.length === 0) {
-    return <Missing movie={movie} request={request} />;
-  }
   const searching = request?.status === "pending" || request?.status === "searching";
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        {!searching && <AnotherButton {...movie} />}
-        <FilesDialog movie={movie} />
-      </div>
-      <FileList files={data.items} />
+      {error && <ErrorNote>{messageOf(error)}</ErrorNote>}
+      {data.items.length === 0 ? (
+        <Missing movie={movie} request={request} />
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {!searching && <AnotherButton {...movie} />}
+            <FilesDialog movie={movie} />
+          </div>
+          <FileList files={data.items} />
+        </>
+      )}
     </div>
   );
 };

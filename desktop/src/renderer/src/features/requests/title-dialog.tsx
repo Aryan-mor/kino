@@ -1,3 +1,4 @@
+import { ErrorNote } from "@/components/page";
 import { StatusBadge } from "@/components/status-badge";
 import {
   Dialog,
@@ -6,9 +7,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { messageOf } from "@/hooks/use-action";
 import { t } from "@/lib/i18n";
 import { MovieDetails } from "./movie-details";
-import { useRequestOf } from "./queries";
+import { useRequestOf, useRequests } from "./queries";
 import { RequestStatusBadge } from "./request-status";
 import type { TitleRef } from "./schema";
 import { ShowDetails } from "./show-details";
@@ -24,6 +26,12 @@ const State = ({ title }: { title: TitleRef }) => {
   ) : (
     <RequestStatusBadge status={request.status} />
   );
+};
+
+/** The list behind the dialog cannot be seen or read while it is open. */
+const RequestsError = () => {
+  const { error } = useRequests();
+  return error && <ErrorNote>{messageOf(error)}</ErrorNote>;
 };
 
 const Heading = ({ title }: { title: TitleRef }) => {
@@ -61,6 +69,7 @@ export const TitleDialog = ({ title, open, onOpenChange }: TitleDialogProps) => 
   <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="max-h-[85vh] grid-cols-[minmax(0,1fr)] content-start overflow-y-auto sm:max-w-3xl">
       <Heading title={title} />
+      <RequestsError />
       {title.mediaType === "movie" ? <MovieDetails movie={title} /> : <ShowDetails show={title} />}
     </DialogContent>
   </Dialog>

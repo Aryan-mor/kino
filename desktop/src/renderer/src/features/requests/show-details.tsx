@@ -99,6 +99,7 @@ export const ShowDetails = ({ show }: { show: TitleRef }) => {
   ].toSorted((a, b) => a - b);
   return (
     <div className="space-y-3">
+      {files.error && <ErrorNote>{messageOf(files.error)}</ErrorNote>}
       {seasons.error && <ErrorNote>{messageOf(seasons.error)}</ErrorNote>}
       {seasons.data && (
         <div className="flex flex-wrap items-center gap-3">
