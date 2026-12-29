@@ -3,6 +3,7 @@ package tgsearch
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/Aryan-mor/kino/internal/catalog"
 	"github.com/Aryan-mor/kino/internal/newsfeed"
@@ -30,6 +31,8 @@ func (s *Service) searchNews(ctx context.Context, q Query, searches, copied *int
 	}
 	found := 0
 	used := 0
+	// Several search texts return the same post. Its link is opened once.
+	looked := map[string]bool{}
 	for _, src := range channels {
 		if !src.Enabled || src.ChannelID == 0 || src.ChannelID == s.LibraryChannel || used >= channelBudget || *copied >= 3 {
 			continue
@@ -49,6 +52,12 @@ func (s *Service) searchNews(ctx context.Context, q Query, searches, copied *int
 				return found, true
 			}
 			found += len(posts)
+			posts = slices.DeleteFunc(slices.Clone(posts), func(p tguser.TextPost) bool {
+				key := hitKey(tguser.SearchHit{ChannelID: p.ChannelID, MessageID: p.MessageID})
+				old := looked[key]
+				looked[key] = true
+				return old
+			})
 			done, stop := s.takeNews(ctx, q, src, posts, copied)
 			if stop {
 				return found, true
@@ -94,6 +103,7 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 				continue
 			}
 			var keep []tguser.Post
+			leftOut := false
 			for _, p := range got {
 				file := tguser.SearchHit{
 					MessageID: p.ID, Caption: p.Caption, Name: p.Name, Size: p.Size,
@@ -101,6 +111,7 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 				}
 				// Another file of a film is kept whatever its size.
 				if matches, _ := MatchTitle(q, file); matches && !q.Another && s.leftOut(file) {
+					leftOut = true
 					continue
 				}
 				if s.refused(ctx, p.DocID) || (q.Another && !s.isAnother(ctx, q, FileID{p.DocID, p.Name, p.Size}, p.Caption)) {
@@ -122,6 +133,10 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 			}
 			if q.Another {
 				keep = s.keepOne(ctx, q, keep)
+			}
+			// A link recorded as skipped is never opened again, and the settings may widen.
+			if len(keep) == 0 && leftOut {
+				continue
 			}
 			docs := make([]int64, len(keep))
 			for i, p := range keep {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 // channelOf answers like a channel that holds n matching messages, newest first. No page is longer
@@ -49,5 +50,12 @@ func TestReadPages(t *testing.T) {
 		if len(msgs) != c.got || !slices.Equal(asked, c.offsets) || (err != nil) != c.fails {
 			t.Errorf("%s: %d messages, offsets %v, %v", c.name, len(msgs), asked, err)
 		}
+	}
+}
+
+func TestAFloodWaitIsNotHiddenByEarlierPages(t *testing.T) {
+	timeout, flood := errors.New("TIMEOUT"), tgerr.New(420, "FLOOD_WAIT_30")
+	if !keepsRead(100, timeout) || keepsRead(0, timeout) || keepsRead(100, flood) {
+		t.Fatal("only pages before a failure that is not a flood wait are kept")
 	}
 }

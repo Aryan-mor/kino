@@ -138,7 +138,10 @@ func TestABotFileOfALeftOutSizeIsNotForwarded(t *testing.T) {
 		Sleep: func(context.Context, time.Duration) error { return nil },
 	}
 
-	if got := outcomeOfPass(s); got != LeftOut || len(news.finished) == 0 || slices.Max(news.finished) != 0 {
-		t.Fatalf("outcome %v, forwarded %v", got, news.finished)
+	got := outcomeOfPass(s)
+
+	// Every search text finds the post. Its link is opened once, and stays unrecorded.
+	if got != LeftOut || len(news.opened) != 1 || news.finished != nil {
+		t.Fatalf("outcome %v, opened %v, forwarded %v", got, news.opened, news.finished)
 	}
 }

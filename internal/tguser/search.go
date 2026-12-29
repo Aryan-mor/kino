@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 // SearchHit is one file a global hashtag search returned.
@@ -139,6 +140,13 @@ func searchTotal(res tg.MessagesMessagesClass) int {
 	}
 }
 
+// keepsRead reports that the pages read before a failed one are still worth copying from. A flood
+// wait is passed on instead, so that the search stops and waits it out.
+func keepsRead(read int, err error) bool {
+	_, flood := tgerr.AsFloodWait(err)
+	return read > 0 && !flood
+}
+
 type channelPage struct {
 	peer     *tg.InputPeerChannel
 	messages []tg.MessageClass
@@ -190,8 +198,7 @@ func (m *Manager) SearchChannel(ctx context.Context, ref SourceRef, query string
 	})
 	if err != nil {
 		m.did(lv, "search channel", query, err)
-		// The newest pages are still worth copying from when a later one fails.
-		if len(messages) == 0 || ctx.Err() != nil {
+		if ctx.Err() != nil || !keepsRead(len(messages), err) {
 			return nil, err
 		}
 	}
