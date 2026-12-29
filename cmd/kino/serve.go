@@ -30,7 +30,6 @@ import (
 	"github.com/Aryan-mor/kino/internal/hold"
 	"github.com/Aryan-mor/kino/internal/home"
 	"github.com/Aryan-mor/kino/internal/indexer"
-	"github.com/Aryan-mor/kino/internal/indexqual"
 	"github.com/Aryan-mor/kino/internal/intake"
 	"github.com/Aryan-mor/kino/internal/jellyfin"
 	"github.com/Aryan-mor/kino/internal/lang"
@@ -1248,7 +1247,7 @@ func openGroup(ctx context.Context, cfg config.Config, envPath string, pool *tgp
 		DeleteOriginals: cfg.InboxDeleteOriginals, Lang: cfg.SubtitleLanguage, Log: log,
 		// A post starts as "subtitles" only when this installation will prepare them.
 		Subtitles: archivesSubtitles(cfg),
-		Sizes:     func() indexqual.Set { return indexqual.Load(envPath) },
+		Sizes:     keptSizes(envPath),
 		Blocks:    pool,
 	}
 	svc.Fingerprint = func(ctx context.Context, f media.File) (fileid.Sample, error) {
