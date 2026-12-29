@@ -22,6 +22,7 @@ func TestTagRoundTrip(t *testing.T) {
 	for _, key := range []Key{
 		{TMDB: 603, Language: "fa", Size: 1234},
 		{TMDB: 1396, Season: 2, Episode: 10, Language: "fil", Machine: true, Size: 0},
+		{TMDB: 1396, Season: 0, Episode: 3, Language: "de", Size: 9}, // a special
 	} {
 		if got, ok := ParseTag("💬 Title\n" + key.Tag()); !ok || got != key {
 			t.Errorf("%s: got %+v", key.Tag(), got)
@@ -283,6 +284,8 @@ func TestAPatternCoversItsSubtitleOnly(t *testing.T) {
 			[]string{"#sub_tm_m_603_fil_s9", "#sub_tm_m_6030_fi_s9"}},
 		{Key{TMDB: 5, Season: 1, Episode: 2, Language: "fi"}, []string{"#sub_tm_tv_5_1_2_fi_s9", "#sub_tm_tv_5_3_4_fi_mt_s9"},
 			[]string{"#sub_tm_tv_5_1_2_fil_s9", "#sub_tm_tv_50_1_2_fi_s9"}},
+		{Key{TMDB: 5, Episode: 3, Language: "fi"}, []string{"#sub_tm_tv_5_0_3_fi_s9", "#sub_tm_tv_5_1_2_fi_s9"},
+			[]string{"#sub_tm_m_5_fi_s9"}},
 	} {
 		for want, tags := range map[bool][]string{true: c.yes, false: c.no} {
 			for _, tag := range tags {

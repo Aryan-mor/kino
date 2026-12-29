@@ -297,7 +297,7 @@ func (r *Resolver) savedSources(ctx context.Context, m Meta, q Query, seconds in
 	var limited error
 	if r.Remote != nil {
 		file, err := FindRemote(ctx, r.Remote, RemoteQuery{
-			Episode: m.Season > 0 && m.Episode > 0, TMDB: m.TMDB, Season: m.Season, Number: m.Episode,
+			Episode: q.isEpisode(), TMDB: m.TMDB, Season: m.Season, Number: m.Episode,
 			Lang: r.Language, Quality: m.Quality, Seconds: seconds,
 		})
 		if err != nil && ctx.Err() != nil {
@@ -345,7 +345,7 @@ func (r *Resolver) keyed(ctx context.Context, m Meta, q Query, seconds int) []fu
 			return nil, err
 		},
 		func() (*SubFile, error) {
-			return findTMDB(ctx, r.SubDL, m.TMDB, m.Season > 0 && m.Episode > 0, q, r.Language)
+			return findTMDB(ctx, r.SubDL, m.TMDB, q, r.Language)
 		},
 		func() (*SubFile, error) { return fetch(titled) },
 	}
@@ -382,8 +382,7 @@ func (r *Resolver) english(ctx context.Context, m Meta, q Query) (string, error)
 	}
 	var limited error
 	if r.SubDL != nil {
-		episode := m.Season > 0 && m.Episode > 0
-		file, err := findTMDB(ctx, r.SubDL, m.TMDB, episode, q, "en")
+		file, err := findTMDB(ctx, r.SubDL, m.TMDB, q, "en")
 		if err != nil && ctx.Err() != nil {
 			return "", err
 		}
@@ -404,11 +403,11 @@ func (r *Resolver) english(ctx context.Context, m Meta, q Query) (string, error)
 	return "", limited
 }
 
-func findTMDB(ctx context.Context, c *SubDL, tmdb int, series bool, q Query, lang string) (*SubFile, error) {
+func findTMDB(ctx context.Context, c *SubDL, tmdb int, q Query, lang string) (*SubFile, error) {
 	if c == nil || tmdb <= 0 {
 		return nil, nil
 	}
-	packs, err := c.SearchTMDB(ctx, tmdb, series, q.Season, q.Episode, lang)
+	packs, err := c.SearchTMDB(ctx, tmdb, q.isEpisode(), q.Season, q.Episode, lang)
 	if err != nil || len(packs) == 0 {
 		return nil, err
 	}
@@ -427,7 +426,7 @@ func findTMDB(ctx context.Context, c *SubDL, tmdb int, series bool, q Query, lan
 			continue
 		}
 		var pick *SubFile
-		if q.Season > 0 && q.Episode > 0 {
+		if q.isEpisode() {
 			pick = pickEpisode(files, q.Season, q.Episode)
 		} else {
 			pick = pickMovie(files, q.FileName)

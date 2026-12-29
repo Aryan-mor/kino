@@ -22,7 +22,7 @@ var (
 // SharedSubtitle describes a subtitle Kino posts under a video.
 type SharedSubtitle struct {
 	Title   string
-	Season  int // zero for a film
+	Season  int // zero for a film, and for a special
 	Episode int // zero for a film
 	Quality string
 	// Language is the normalized code, and Format is "srt" or "ass".
@@ -39,7 +39,7 @@ func (s SharedSubtitle) Name() string {
 	if name == "" {
 		name = "subtitle"
 	}
-	if s.Season > 0 && s.Episode > 0 {
+	if s.Episode > 0 {
 		name += fmt.Sprintf(" S%02dE%02d", s.Season, s.Episode)
 	}
 	if s.Quality != "" {

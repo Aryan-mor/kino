@@ -23,6 +23,9 @@ func TestWatchlistSeriesCoversEveryEpisode(t *testing.T) {
 	if !s.allows(ctx, subtitles.Meta{TMDB: 279246, Season: 1, Episode: 4}) {
 		t.Fatal("an episode of a watchlisted series was skipped")
 	}
+	if !s.allows(ctx, subtitles.Meta{TMDB: 279246, Season: 0, Episode: 3}) {
+		t.Fatal("a special of a watchlisted series was skipped")
+	}
 	if s.allows(ctx, subtitles.Meta{TMDB: 279246}) {
 		t.Fatal("the series id was treated as a film")
 	}

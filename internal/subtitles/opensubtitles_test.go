@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -21,8 +22,9 @@ type openSite struct {
 	hits      string // the data of a search answer
 	text      string // the subtitle behind every download link
 	quota     bool
-	searched  []string // the hash of each search
-	downloads []int    // the file of each download
+	searched  []string   // the hash of each search
+	query     url.Values // the parameters of the last search
+	downloads []int      // the file of each download
 	linkKey   string
 }
 
@@ -37,7 +39,8 @@ func (s *openSite) client(t *testing.T) (*OpenSubtitles, Meta) {
 			s.linkKey = r.Header.Get("Api-Key")
 			_, _ = io.WriteString(w, s.text)
 		case "/subtitles":
-			s.searched = append(s.searched, r.URL.Query().Get("moviehash"))
+			s.query = r.URL.Query()
+			s.searched = append(s.searched, s.query.Get("moviehash"))
 			if r.Header.Get("Api-Key") != "secret" {
 				w.WriteHeader(http.StatusForbidden)
 				return

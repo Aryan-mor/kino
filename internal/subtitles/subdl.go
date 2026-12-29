@@ -54,7 +54,7 @@ func (c *SubDL) nextKey() string {
 }
 
 // SearchTMDB lists packs for one title. lang is an ISO 639-1 code such as fa or en.
-// season and episode are zero for a film.
+// season and episode are zero for a film, and season is zero for a special too.
 func (c *SubDL) SearchTMDB(ctx context.Context, tmdb int, series bool, season, episode int, lang string) ([]Pack, error) {
 	if c == nil || len(c.keys) == 0 || tmdb <= 0 {
 		return nil, nil
@@ -65,7 +65,7 @@ func (c *SubDL) SearchTMDB(ctx context.Context, tmdb int, series bool, season, e
 	}
 	if series {
 		q.Set("type", "tv")
-		if season > 0 {
+		if season > 0 || episode > 0 {
 			q.Set("season_number", strconv.Itoa(season))
 		}
 		if episode > 0 {
