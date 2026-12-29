@@ -78,7 +78,7 @@ func (c *OpenSubtitles) search(ctx context.Context, m Meta, q Query, code string
 		"machine_translated": {"exclude"},
 		"foreign_parts_only": {"exclude"},
 	}
-	if q.Season > 0 && q.Episode > 0 {
+	if q.isEpisode() {
 		params.Set("parent_tmdb_id", strconv.Itoa(m.TMDB))
 		params.Set("season_number", strconv.Itoa(q.Season))
 		params.Set("episode_number", strconv.Itoa(q.Episode))
@@ -117,7 +117,7 @@ func (c *OpenSubtitles) search(ctx context.Context, m Meta, q Query, code string
 		if !wanted || len(a.Files) != 1 || a.Files[0].ID == 0 {
 			continue
 		}
-		if q.Season > 0 && q.Episode > 0 && (a.Feature.Season != q.Season || a.Feature.Episode != q.Episode) {
+		if q.isEpisode() && (a.Feature.Season != q.Season || a.Feature.Episode != q.Episode) {
 			continue
 		}
 		hit := openHit{video: m.MessageID, file: a.Files[0].ID}

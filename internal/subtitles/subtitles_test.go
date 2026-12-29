@@ -197,6 +197,15 @@ func TestPickEpisode(t *testing.T) {
 	if got := pickEpisode(files[:1], 1, 5); got == nil {
 		t.Error("a single file is taken as it is")
 	}
+	for name, taken := range map[string]bool{
+		"Show.S00E03.srt": true, "Show.E03.srt": true, "Show.srt": true,
+		"Show.S01E03.srt": false, "Show.S00E02.srt": false,
+		"Show.S01E01-S01E10/Show.S00E03.srt": true, // the folder says nothing about the file
+	} {
+		if got := pickEpisode([]SubFile{{Name: name}}, 0, 3); (got != nil) != taken {
+			t.Errorf("%s alone for a special: got %+v", name, got)
+		}
+	}
 }
 
 func TestPickMoviePrefersFullDialogueAndRelease(t *testing.T) {

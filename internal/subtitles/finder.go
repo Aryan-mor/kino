@@ -22,12 +22,15 @@ type Query struct {
 	IMDb     string
 	Title    string
 	Year     int
-	Season   int // zero for a movie
+	Season   int // zero for a movie, and for a special
 	Episode  int // zero for a movie
 	FileName string
 	// Seconds is the running time of the video, zero when unknown.
 	Seconds int
 }
+
+// isEpisode goes by the episode number alone, because a special is in season 0.
+func (q Query) isEpisode() bool { return q.Episode > 0 }
 
 // Find returns the best subtitle, or nil when no pack holds a matching file.
 func Find(ctx context.Context, p Provider, q Query) (*SubFile, error) {
@@ -50,7 +53,7 @@ func Find(ctx context.Context, p Provider, q Query) (*SubFile, error) {
 			continue
 		}
 		var pick *SubFile
-		if q.Season > 0 && q.Episode > 0 {
+		if q.isEpisode() {
 			pick = pickEpisode(files, q.Season, q.Episode)
 		} else {
 			pick = pickMovie(files, q.FileName)
@@ -99,7 +102,7 @@ func search(ctx context.Context, p Provider, q Query) ([]Pack, error) {
 
 // rank drops packs of the wrong kind or season and orders the rest by release similarity.
 func rank(packs []Pack, q Query) []Pack {
-	isEpisode := q.Season > 0 && q.Episode > 0
+	isEpisode := q.isEpisode()
 	type scored struct {
 		pack  Pack
 		score int

@@ -12,7 +12,7 @@ import (
 // Key names a subtitle of one video in one language. Its hashtag is all the index keeps about it.
 type Key struct {
 	TMDB     int
-	Season   int // zero for a film
+	Season   int // zero for a film, and for a special
 	Episode  int // zero for a film
 	Language string
 	// Machine is a machine translation.
@@ -31,7 +31,7 @@ var (
 // Prefix is what every subtitle of the title in the language starts with, by a person or a machine.
 // It is empty when the title or the episode is not known.
 func (k Key) Prefix() string {
-	if k.TMDB <= 0 || !reLanguage.MatchString(k.Language) || (k.Season > 0) != (k.Episode > 0) {
+	if k.TMDB <= 0 || !reLanguage.MatchString(k.Language) || (k.Season > 0 && k.Episode <= 0) {
 		return ""
 	}
 	if k.Episode > 0 {

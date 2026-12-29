@@ -16,6 +16,7 @@ func TestSharedNames(t *testing.T) {
 			"What If... Extra S01E02.kino-shared.machine-translated.de.ass",
 		},
 		{SharedSubtitle{Language: "en", Format: "srt"}, "subtitle.kino-shared.en.srt"},
+		{SharedSubtitle{Title: "Show", Episode: 3, Language: "de", Format: "srt"}, "Show S00E03.kino-shared.de.srt"},
 	} {
 		got := c.sub.Name()
 		if got != c.want {

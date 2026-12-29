@@ -86,9 +86,13 @@ type fakeRemote struct {
 	hits       []RemoteHit
 	files      map[int]string
 	downloaded map[int]bool
+	searched   []string
 }
 
-func (f *fakeRemote) Search(context.Context, string) ([]RemoteHit, error) { return f.hits, nil }
+func (f *fakeRemote) Search(_ context.Context, query string) ([]RemoteHit, error) {
+	f.searched = append(f.searched, query)
+	return f.hits, nil
+}
 func (f *fakeRemote) Next(context.Context, int64, int64, int) (RemoteHit, bool, error) {
 	return RemoteHit{}, false, nil
 }
