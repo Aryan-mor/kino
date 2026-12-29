@@ -43,12 +43,12 @@ func (s *Service) Retitle(ctx context.Context, messageID int, caption string) (m
 	}
 	was := file.Caption
 	file.Caption = caption
-	meta, ok, err := s.describe(ctx, file)
+	meta, why, err := s.describe(ctx, file)
 	if err != nil {
 		return media.File{}, err
 	}
-	if !ok {
-		return media.File{}, fmt.Errorf("message %d has no TMDB id", messageID)
+	if why != "" {
+		return media.File{}, fmt.Errorf("message %d cannot be published: %s", messageID, why)
 	}
 	next := s.caption(ctx, file, s.stamp(file, meta))
 	if err := s.write(ctx, messageID, was, next); err != nil {

@@ -261,7 +261,7 @@ func (b *builder) captionTMDB(f media.File) int {
 	key := fileKey{f.ChannelID, f.MessageID}
 	got, ok := b.lib.tmdbs[key]
 	if !ok || got.name != f.FileName || got.caption != f.Caption {
-		got = captionID{f.FileName, f.Caption, naming.Parse(f.FileName, f.Caption).TMDBID}
+		got = captionID{f.FileName, f.Caption, naming.Parse(f.FileName, f.Caption).ID()}
 	}
 	b.known[key] = got
 	return got.tmdb

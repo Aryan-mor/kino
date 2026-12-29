@@ -28,10 +28,29 @@ type Parsed struct {
 	// Empty means that language is not known, and the hashtag stays without it.
 	AudioLang string
 	SubLang   string
+	// SeriesOnly is true when a link names a series and nothing says which episode.
+	SeriesOnly bool
+	// UnlinkedID is true when the id came from no TMDB page, as in "tmdb 603" or "#tm_m_603". Such
+	// an id is not proof of a film: an old post may carry a series' id under a film's tag.
+	UnlinkedID bool
+}
+
+// ID is the TMDB id that names this very file. A whole series' id names no single file, and it
+// must not be read as a film's: TMDB numbers films and series separately.
+func (p Parsed) ID() int {
+	if p.SeriesOnly {
+		return 0
+	}
+	return p.TMDBID
+}
+
+// AsFilm makes p the film a person picked, whatever its name said.
+func (p *Parsed) AsFilm(id int) {
+	p.TMDBID, p.Episode, p.SeriesOnly, p.UnlinkedID = id, false, false, false
 }
 
 // Matchable reports whether Jellyfin can be expected to find online metadata.
-func (p Parsed) Matchable() bool { return p.TMDBID > 0 || p.Year > 0 || p.Episode }
+func (p Parsed) Matchable() bool { return p.ID() > 0 || p.Year > 0 || p.Episode }
 
 var (
 	reTMDBURL = regexp.MustCompile(`(?i)themoviedb\.org/(?:movie|tv)/(\d+)`)
@@ -122,7 +141,9 @@ func Parse(fileName, caption string) Parsed {
 	}
 	// A TMDB page names the title outright. An episode page wins over the file name, which is how
 	// an admin corrects a file the parser could not place. A signed line still wins over that.
-	if ref := tmdbPage(fileName + "\n" + caption); ref.ok {
+	ref := tmdbPage(fileName + "\n" + caption)
+	switch {
+	case ref.ok:
 		p.TMDBID = ref.id
 		if ref.tv && ref.season > 0 && ref.episode > 0 {
 			p.Episode = true
@@ -133,10 +154,13 @@ func Parse(fileName, caption string) Parsed {
 			p.Season = 0
 			p.Number = 0
 		}
-	}
-	if p.TMDBID == 0 {
+	case p.TMDBID > 0:
+		p.UnlinkedID = true
+	default:
 		applyTag(&p, caption)
+		p.UnlinkedID = p.TMDBID > 0 && !p.Episode
 	}
+	p.SeriesOnly = ref.tv && !p.Episode
 	// A signed library line wins over the file name. Old captions have none, so they
 	// keep the result above.
 	if meta, ok := sign.ParseCaption(caption); ok {
@@ -189,11 +213,24 @@ type tmdbRef struct {
 	ok      bool
 }
 
+// tmdbPage returns the first link that names a film or one episode, so that a later, fuller link
+// corrects a link to a whole series. With only series links, the first of them stands.
 func tmdbPage(s string) tmdbRef {
-	m := reTMDBPage.FindStringSubmatch(s)
-	if m == nil {
-		return tmdbRef{}
+	var series tmdbRef
+	for _, m := range reTMDBPage.FindAllStringSubmatch(s, -1) {
+		ref := pageRef(m)
+		if ref.ok && (ref.movie || ref.season > 0 && ref.episode > 0) {
+			return ref
+		}
+		if !series.ok {
+			series = ref
+		}
 	}
+	return series
+}
+
+// pageRef reads one match of reTMDBPage.
+func pageRef(m []string) tmdbRef {
 	id, _ := strconv.Atoi(m[2])
 	if id <= 0 {
 		return tmdbRef{}
@@ -514,7 +551,7 @@ func ShowTracks(tracks []sign.Track, prefer string) []string {
 // An empty string means the file has no TMDB id yet.
 // AudioLang and SubLang add the language suffix when the caller knows the tracks.
 func LookupTag(p Parsed) string {
-	return TagWith(p.Episode, p.TMDBID, p.Season, p.Number, p.AudioLang, p.SubLang)
+	return TagWith(p.Episode, p.ID(), p.Season, p.Number, p.AudioLang, p.SubLang)
 }
 
 var (
@@ -541,6 +578,8 @@ func HardSub(fileName, caption string) string {
 }
 
 func applySigned(p *Parsed, m sign.Meta) {
+	// The signed line says which kind the file is.
+	p.SeriesOnly, p.UnlinkedID = false, false
 	if m.TMDB > 0 {
 		p.TMDBID = m.TMDB
 	}
@@ -632,8 +671,8 @@ func (p Parsed) RelPath(messageID int, suffix string) string {
 	if p.Year > 0 {
 		base += fmt.Sprintf(" (%d)", p.Year)
 	}
-	if p.TMDBID > 0 {
-		base += fmt.Sprintf(" [tmdbid-%d]", p.TMDBID)
+	if id := p.ID(); id > 0 {
+		base += fmt.Sprintf(" [tmdbid-%d]", id)
 	}
 	if p.Episode {
 		// Jellyfin shows the episode file name as a title until online metadata arrives,
