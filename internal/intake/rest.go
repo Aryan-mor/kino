@@ -10,17 +10,18 @@ import (
 	"github.com/Aryan-mor/kino/internal/media"
 )
 
-// unreadable marks a file whose bytes Telegram did not give. Like a transient error it never
-// rejects the file, but the file rests longer after each try, so it does not take up every pass.
-type unreadable struct{ err error }
+// postponed marks a file that cannot be handled now: Telegram did not give its bytes, or TMDB did
+// not answer about it. Like a transient error it never rejects the file, but the file rests longer
+// after each try, so it does not take up every pass.
+type postponed struct{ err error }
 
-func (u unreadable) Error() string { return u.err.Error() }
-func (u unreadable) Unwrap() error { return u.err }
+func (p postponed) Error() string { return p.err.Error() }
+func (p postponed) Unwrap() error { return p.err }
 
 // readFailure sorts a failed read: only bytes Telegram would not give make the file rest.
 func readFailure(err error) error {
 	if errors.Is(err, media.ErrDownload) {
-		return unreadable{err}
+		return postponed{err}
 	}
 	return transient{err}
 }
@@ -66,7 +67,7 @@ func (s *Service) rest(ctx context.Context, id int, why error) {
 	rec.Tries++
 	wait := readWait(rec.Tries)
 	rec.Until = s.now().Add(wait).Unix()
-	s.log().Warn("cannot read an inbox file, trying again later", "message", id, "wait", wait, "err", why)
+	s.log().Warn("cannot handle an inbox file, trying again later", "message", id, "wait", wait, "err", why)
 	raw, err := json.Marshal(rec)
 	if err == nil {
 		err = s.Cat.SetStateValue(ctx, restKey(id), string(raw))

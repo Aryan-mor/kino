@@ -645,6 +645,13 @@ Names are parsed from the file name, then the caption. The result decides how a 
 For exact matches, put a TMDB id or a themoviedb.org link in the caption. Without one, the server
 guesses from the title and can pick the wrong entry.
 
+TMDB numbers films and series separately, so prefer the link: `/movie/603` or
+`/tv/1399/season/1/episode/2`. In a shared library, a series link with no season and episode is
+rejected instead of being added as a film. So is an id given without a link (`tmdb 603` or `#tm_m_603`)
+when its film disagrees with both the title and the year of the file; this second check needs the
+built-in TMDB lookup and does not run with Jellyfin configured. Reply to the file with the full link
+to add it.
+
 If the first caption line is exactly `Title (Year)`, with or without a leading emoji, it replaces
 the title and year from the file name. File names often carry site tags and channel handles, so
 this line is the most reliable way to name a video.

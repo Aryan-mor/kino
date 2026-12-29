@@ -962,3 +962,49 @@ func TestKeepUnmatchedKeepsFilmsWithoutALookup(t *testing.T) {
 		t.Errorf("the library holds %+v, %v", all, err)
 	}
 }
+
+func TestSeriesLinkWithoutEpisodeIsNotFiledUnderItsID(t *testing.T) {
+	r := newRig(t)
+	r.src.video(1, "chunk.mp4", "Radioactive (2021)\nhttps://www.themoviedb.org/tv/197890")
+	if _, err := r.idx.Sync(context.Background(), FullWindow); err != nil {
+		t.Fatal(err)
+	}
+	if !r.exists("Movies/Radioactive (2021)/Radioactive (2021).strm") {
+		t.Fatal("the file was not filed by its name alone")
+	}
+}
+
+func TestSeriesLinkWithoutYearIsNotLookedUpAsAFilm(t *testing.T) {
+	r := newRig(t)
+	r.idx.SetIdentifier(fakeIdent{"Radioactive": 77})
+	r.src.video(1, "Radioactive.mp4", "https://www.themoviedb.org/tv/197890")
+	if _, err := r.idx.Sync(context.Background(), FullWindow); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.cat.Get(context.Background(), 1); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("a series file entered the film list: %v", err)
+	}
+}
+
+func TestIdentifyLeavesASeriesLinkAlone(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	rel := "Movies/Radioactive/Radioactive.strm"
+	f := media.File{
+		MessageID: 1, ChannelID: 5, DocID: 9, Size: 10, MIME: "video/mp4", FileName: "Radioactive.mp4",
+		Caption: "https://www.themoviedb.org/tv/197890", RelPath: rel, Date: time.Unix(1, 0),
+	}
+	if err := r.cat.Put(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.idx.lib.WriteStrm(rel, 1); err != nil {
+		t.Fatal(err)
+	}
+	r.idx.SetIdentifier(fakeIdent{"Radioactive": 77})
+	if changed, err := r.idx.Identify(ctx); err != nil || len(changed) != 0 {
+		t.Fatalf("changed %d, %v", len(changed), err)
+	}
+	if !r.exists(rel) || r.idx.lib.HasTMDBSidecar(rel) {
+		t.Error("a file already in the library was removed or linked to a film")
+	}
+}
