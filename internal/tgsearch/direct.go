@@ -12,10 +12,10 @@ import (
 
 const channelBudget = 15
 
-// seriesHits is Telegram's largest page. The newest hits are episodes already held, so a small page
-// would never reach the older ones.
-// shortcut: no paging, add it when one channel holds more than 100 files of a series.
-const seriesHits = 100
+// seriesHits is how many files of one channel a series search reads. The newest hits are episodes
+// already held, so a small number would never reach the older ones.
+// shortcut: raise it when one channel holds more files of one series.
+const seriesHits = 1000
 
 // channelSearch is the signed-in account, or the hashtag index wrapper around it.
 type channelSearch interface {
@@ -167,11 +167,15 @@ func (s *Service) takeFile(ctx context.Context, q Query, hits []tguser.SearchHit
 				continue
 			}
 		}
+		st, _ := s.seenState(ctx, tag)
+		held := st == catalog.SeenDone
+		// Before the refusals: a file the library dropped for its size is reported as that.
+		if !held && s.leftOut(hit) {
+			continue
+		}
 		if s.refused(ctx, hit.DocID) || s.refusedTooOften(ctx, tag) {
 			continue
 		}
-		st, _ := s.seenState(ctx, tag)
-		held := st == catalog.SeenDone
 		if held && q.Had != nil && !s.onItsWay(ctx, tag) {
 			// The library lacks it, so an earlier copy may have left the channel. Only a person who
 			// asks again brings it back.

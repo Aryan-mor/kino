@@ -95,12 +95,16 @@ func (s *Service) takeNews(ctx context.Context, q Query, src catalog.Source, pos
 			}
 			var keep []tguser.Post
 			for _, p := range got {
-				if s.refused(ctx, p.DocID) || (q.Another && !s.isAnother(ctx, q, FileID{p.DocID, p.Name, p.Size}, p.Caption)) {
-					continue
-				}
 				file := tguser.SearchHit{
 					MessageID: p.ID, Caption: p.Caption, Name: p.Name, Size: p.Size,
-					Video: true, Duration: int(p.Duration.Seconds()),
+					Video: true, Duration: int(p.Duration.Seconds()), Width: p.Width, Height: p.Height,
+				}
+				// Another file of a film is kept whatever its size.
+				if matches, _ := MatchTitle(q, file); matches && !q.Another && s.leftOut(file) {
+					continue
+				}
+				if s.refused(ctx, p.DocID) || (q.Another && !s.isAnother(ctx, q, FileID{p.DocID, p.Name, p.Size}, p.Caption)) {
+					continue
 				}
 				if ok, why := MatchTitle(q, file); !ok {
 					if s.Log != nil {

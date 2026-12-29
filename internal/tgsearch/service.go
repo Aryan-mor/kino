@@ -15,6 +15,7 @@ import (
 
 	"github.com/Aryan-mor/kino/internal/catalog"
 	"github.com/Aryan-mor/kino/internal/hold"
+	"github.com/Aryan-mor/kino/internal/indexqual"
 	"github.com/Aryan-mor/kino/internal/naming"
 	"github.com/Aryan-mor/kino/internal/sign"
 	"github.com/Aryan-mor/kino/internal/tguser"
@@ -197,6 +198,8 @@ type Service struct {
 	Shelf Shelf
 	// Scan asks Seerr to notice a file once it is in the library. Nil skips it.
 	Scan func(ctx context.Context) error
+	// Sizes is what the library keeps. A file outside it is not copied. Nil keeps everything.
+	Sizes func() indexqual.Set
 	// Now and Sleep are for tests.
 	Now   func() time.Time
 	Sleep func(ctx context.Context, d time.Duration) error
@@ -210,6 +213,10 @@ type Service struct {
 	backoffTil time.Time
 	// sawRefused is set when the title being searched had a file the library turned down.
 	sawRefused bool
+	// sizes is what the library keeps, read once for the title being searched. sawLeftOut is set
+	// when that title had a file outside it.
+	sizes      indexqual.Set
+	sawLeftOut bool
 }
 
 func (s *Service) now() time.Time {
@@ -505,9 +512,13 @@ func (s *Service) searchAll(ctx context.Context, queries []Query) []string {
 			continue
 		}
 		s.report(ctx, q, Searching)
-		s.sawRefused = false
+		s.sawRefused, s.sawLeftOut, s.sizes = false, false, s.keptSizes()
 		outcome, notes := s.searchOne(ctx, q, &searches, &copied)
-		if outcome == Missing && s.sawRefused {
+		switch {
+		case outcome != Missing:
+		case s.sawLeftOut:
+			outcome = LeftOut
+		case s.sawRefused:
 			outcome = Unusable
 		}
 		if outcome != Stopped {
@@ -556,6 +567,8 @@ const (
 	Stopped
 	// Unusable means the only files found were ones the library turned down.
 	Unusable
+	// LeftOut means a file was found, but of a size or kind the settings leave out.
+	LeftOut
 )
 
 func (s *Service) report(ctx context.Context, q Query, o Outcome) {
@@ -700,7 +713,7 @@ func (s *Service) handle(ctx context.Context, q Query, hits []tguser.SearchHit, 
 	lim := s.Limits.withDefaults()
 	skip := map[string]bool{}
 	rejected := map[string]bool{}
-	hits = s.withoutRefused(ctx, q, hits)
+	hits = s.withoutRefused(ctx, q, s.withoutLeftOut(ctx, q, hits))
 	for *copied < 3 {
 		hit, tag, found := s.choose(ctx, q, hits, skip, rejected)
 		if !found {

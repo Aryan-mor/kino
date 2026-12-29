@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -154,5 +155,12 @@ func TestASeriesIsSearchedForWhatItLacks(t *testing.T) {
 	}
 	if !reflect.DeepEqual(q, want) {
 		t.Errorf("query = %+v", q)
+	}
+}
+
+func TestASearchThatLeftFilesOutSaysSo(t *testing.T) {
+	status, message := requestState(tgsearch.LeftOut)
+	if status != seerrapi.Failed || !strings.Contains(message, "quality your settings leave out") {
+		t.Fatalf("%v, %q", status, message)
 	}
 }

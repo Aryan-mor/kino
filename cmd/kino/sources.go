@@ -20,6 +20,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/chanindex"
 	"github.com/Aryan-mor/kino/internal/config"
 	"github.com/Aryan-mor/kino/internal/hashindex"
+	"github.com/Aryan-mor/kino/internal/indexqual"
 	"github.com/Aryan-mor/kino/internal/newsfeed"
 	"github.com/Aryan-mor/kino/internal/seerr"
 	"github.com/Aryan-mor/kino/internal/tgsearch"
@@ -40,6 +41,7 @@ func startSearch(cfg config.Config, envPath string, cat *catalog.Catalog, source
 			svc.TG = &hashindex.Searcher{Account: users, Index: idx, Skip: ownMirror(cat), Log: log}
 		}
 	}
+	svc.Sizes = keptSizes(envPath)
 	svc.Verify = tgsearch.Thresholds{
 		MinSeconds:       cfg.SearchMinMinutes * 60,
 		MinBytes:         int64(cfg.SearchMinMB) << 20,
@@ -92,6 +94,11 @@ func startSearch(cfg config.Config, envPath string, cat *catalog.Catalog, source
 		svc.Want = want
 	}
 	return svc
+}
+
+// keptSizes reads the picture sizes the library keeps, each time it is called.
+func keptSizes(envPath string) func() indexqual.Set {
+	return func() indexqual.Set { return indexqual.Load(envPath) }
 }
 
 // seerrScan asks Seerr to look at Jellyfin a short while after a .strm appears. Repeated calls
