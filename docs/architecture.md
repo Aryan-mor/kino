@@ -473,7 +473,7 @@ else is posted:
 |---|---|---|
 | raw file | 🔎 `review` | a bot is identifying the file. A signed claim line sits under it |
 | raw file | 📤 `indexed` | its signed post exists |
-| raw file | ⛔ `rejected: reason` | it could not be identified |
+| raw file | ⛔ `rejected: reason` | `unidentified`: no title was found. `no-episode`: a series is named, no episode of it. `other-film`: a TMDB id given without a link is not the film the name says. A reply with a full themoviedb.org link takes it up again |
 | signed post | 💬 `subtitles` | its subtitles are being prepared. A claim line sits under it |
 | signed post | ✅ `ready` | finished. Only these are copied to mirrors |
 

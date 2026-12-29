@@ -57,6 +57,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/tgsetup"
 	"github.com/Aryan-mor/kino/internal/tgsource"
 	"github.com/Aryan-mor/kino/internal/tguser"
+	"github.com/Aryan-mor/kino/internal/tmdb"
 	"github.com/Aryan-mor/kino/internal/version"
 
 	"github.com/gotd/td/tg"
@@ -1304,6 +1305,7 @@ func openGroup(ctx context.Context, cfg config.Config, envPath string, pool *tgp
 		}
 	} else if titles := titleLookup(cfg); titles != nil {
 		svc.Identify = titles.Meta
+		svc.Film = func(ctx context.Context, id int) (tmdb.Title, error) { return titles.Title(ctx, id, false) }
 	}
 	if users != nil {
 		if sources != nil {

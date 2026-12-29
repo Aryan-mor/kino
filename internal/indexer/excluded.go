@@ -130,10 +130,10 @@ func (x *Indexer) listedTitles(ctx context.Context) ([]ExcludedTitle, error) {
 			continue
 		}
 		p := naming.Parse(f.FileName, f.Caption)
-		if p.TMDBID <= 0 {
+		if p.ID() <= 0 {
 			continue
 		}
-		ref := TitleRef{TMDB: p.TMDBID, Series: p.Episode}
+		ref := TitleRef{TMDB: p.ID(), Series: p.Episode}
 		i, seen := at[ref]
 		if !seen {
 			i = len(out)

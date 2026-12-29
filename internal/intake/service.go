@@ -32,6 +32,7 @@ import (
 	"github.com/Aryan-mor/kino/internal/media"
 	"github.com/Aryan-mor/kino/internal/naming"
 	"github.com/Aryan-mor/kino/internal/sign"
+	"github.com/Aryan-mor/kino/internal/tmdb"
 )
 
 const (
@@ -105,6 +106,9 @@ type Service struct {
 	// OriginalLanguage returns the language a film or series was made in, such as "en". It tells
 	// the original audio track from a dub. Nil, or an empty answer, leaves that to tags in the names.
 	OriginalLanguage func(ctx context.Context, tmdb int, episode bool) (string, error)
+	// Film reads the film with a TMDB id, to check an id that came alone. tmdb.ErrNotFound says
+	// no film has it. Nil skips the check.
+	Film func(ctx context.Context, id int) (tmdb.Title, error)
 	// Inspect reads the running time and the soft subtitle tracks from the head of the file. Nil
 	// records none.
 	Inspect func(ctx context.Context, messageID int) (Probe, error)
@@ -218,8 +222,8 @@ func (s *Service) Pass(ctx context.Context) error {
 // failed counts a failed try. After maxTries the file is rejected with the error, so it stops
 // coming first in the queue.
 func (s *Service) failed(ctx context.Context, id int, err error) {
-	var lost unreadable
-	if errors.As(err, &lost) {
+	var later postponed
+	if errors.As(err, &later) {
 		s.rest(ctx, id, err)
 		return
 	}
@@ -416,12 +420,12 @@ func (s *Service) one(ctx context.Context, id int) (did bool, err error) {
 	if err != nil || !won {
 		return claimed, err
 	}
-	meta, ok, err := s.describe(ctx, file)
+	meta, why, err := s.describe(ctx, file)
 	if err != nil {
 		return true, err
 	}
-	if !ok {
-		return true, s.reject(ctx, file, "unidentified")
+	if why != "" {
+		return true, s.reject(ctx, file, why)
 	}
 	meta = s.stamp(file, meta)
 	readyID, err := s.TG.Repost(ctx, 0, id, s.caption(ctx, file, meta))
@@ -473,22 +477,23 @@ func (s *Service) deleteOriginals(ctx context.Context) bool {
 	return raw == "true" || raw == "1"
 }
 
-// describe builds the signed fields. ok is false when no TMDB id can be found.
-func (s *Service) describe(ctx context.Context, file *media.File) (sign.Meta, bool, error) {
+// describe builds the signed fields. why is not empty when the file cannot be published, and says
+// the reason of the rejection.
+func (s *Service) describe(ctx context.Context, file *media.File) (meta sign.Meta, why string, err error) {
 	p := naming.Parse(file.FileName, file.Caption)
 	// A file a person picked for a film is that film, also when its name does not tell.
 	picked, _, err := s.Cat.PickedDoc(ctx, file.DocID)
 	if err != nil {
-		return sign.Meta{}, false, transient{err}
+		return sign.Meta{}, "", transient{err}
 	}
 	if picked > 0 {
-		p.TMDBID, p.Episode = picked, false
+		p.AsFilm(picked)
 	}
 	imdb := ""
 	if p.TMDBID == 0 && p.Title != "" && s.Identify != nil {
 		id, got, ok, err := s.Identify(ctx, p.Title, p.Year, p.Episode)
 		if err != nil {
-			return sign.Meta{}, false, transient{err}
+			return sign.Meta{}, "", transient{err}
 		}
 		if ok {
 			p.TMDBID = id
@@ -496,7 +501,12 @@ func (s *Service) describe(ctx context.Context, file *media.File) (sign.Meta, bo
 		}
 	}
 	if p.TMDBID <= 0 {
-		return sign.Meta{}, false, nil
+		return sign.Meta{}, whyUnidentified, nil
+	}
+	if why, err := s.doubt(ctx, p); err != nil {
+		return sign.Meta{}, "", postponed{err}
+	} else if why != "" {
+		return sign.Meta{}, why, nil
 	}
 	var soft []sign.Track
 	var audioIn []naming.AudioIn
@@ -514,7 +524,7 @@ func (s *Service) describe(ctx context.Context, file *media.File) (sign.Meta, bo
 	if s.Fingerprint != nil {
 		sample, err := s.Fingerprint(ctx, *file)
 		if err != nil {
-			return sign.Meta{}, false, readFailure(err)
+			return sign.Meta{}, "", readFailure(err)
 		}
 		hash, osdb = sample.Hash(), sample.OSDb()
 	}
@@ -527,7 +537,7 @@ func (s *Service) describe(ctx context.Context, file *media.File) (sign.Meta, bo
 		Season: p.Season, Episode: p.Number, Soft: soft, Audio: audio, Duration: seconds,
 		Hash: hash, OSDb: osdb,
 		Hard: naming.HardSub(file.FileName, file.Caption),
-	}, true, nil
+	}, "", nil
 }
 
 // audioOf names the audio tracks and says which are dubs. Not knowing the original language is not
@@ -961,7 +971,7 @@ func (s *Service) reopenNamed(ctx context.Context, id int) error {
 	p := naming.Parse(file.FileName, file.Caption)
 	// A uuid with an episode number copied into the caption is still not a title.
 	titled := p.Title != "" && !naming.WeakTitle(p.Title)
-	named := h.Why == "unidentified" && (p.TMDBID > 0 || titled && p.Year > 0)
+	named := h.Why == whyUnidentified && !p.SeriesOnly && (p.TMDBID > 0 || titled && p.Year > 0)
 	if !named && !(titled && p.Episode) {
 		return nil
 	}

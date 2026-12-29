@@ -427,7 +427,7 @@ func (x *Indexer) add(ctx context.Context, f media.File) error {
 		return err
 	}
 	if picked > 0 {
-		p.TMDBID, p.Episode = picked, false
+		p.AsFilm(picked)
 	}
 	relPath := func(suffix string) string {
 		if folder != "" {
@@ -448,7 +448,7 @@ func (x *Indexer) add(ctx context.Context, f media.File) error {
 		// The folder name stays without the id, so a later correction does not move the item.
 		fromTitle = id
 	}
-	tmdb, episode := p.TMDBID, p.Episode
+	tmdb, episode := p.ID(), p.Episode
 	if fromTitle > 0 {
 		tmdb = fromTitle
 	}
@@ -686,7 +686,7 @@ func (x *Indexer) refreshSidecars(ctx context.Context, f media.File) {
 		return
 	}
 	p := naming.Parse(f.FileName, f.Caption)
-	if p.Episode {
+	if p.Episode || p.SeriesOnly {
 		return
 	}
 	if p.Matchable() {
@@ -724,7 +724,7 @@ func (x *Indexer) isPicked(ctx context.Context, f media.File) (bool, error) {
 }
 
 func (x *Indexer) identify(ctx context.Context, p naming.Parsed) (int, bool, error) {
-	if x.ident == nil || p.Episode || p.Title == "" {
+	if x.ident == nil || p.Episode || p.SeriesOnly || p.Title == "" {
 		return 0, false, nil
 	}
 	x.mu.Lock()
@@ -766,7 +766,7 @@ func (x *Indexer) Identify(ctx context.Context) ([]media.File, error) {
 	var changed []media.File
 	for _, f := range all {
 		p := naming.Parse(f.FileName, f.Caption)
-		if strings.HasPrefix(f.RelPath, "Music/") || strings.HasPrefix(f.RelPath, "Home/") || p.Matchable() || p.Episode || x.lib.HasTMDBSidecar(f.RelPath) {
+		if strings.HasPrefix(f.RelPath, "Music/") || strings.HasPrefix(f.RelPath, "Home/") || p.Matchable() || p.Episode || p.SeriesOnly || x.lib.HasTMDBSidecar(f.RelPath) {
 			continue
 		}
 		if picked, err := x.isPicked(ctx, f); err != nil {
