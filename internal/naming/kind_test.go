@@ -54,3 +54,18 @@ func TestUnlinkedID(t *testing.T) {
 		}
 	}
 }
+
+func TestASpecialsLinkNamesAnEpisode(t *testing.T) {
+	link := "https://www.themoviedb.org/tv/197890/season/0/episode/3"
+	p := Parse("chunk.mp4", show+link)
+	if !p.Episode || p.SeriesOnly || p.Season != 0 || p.Number != 3 || p.ID() != 197890 {
+		t.Errorf("Parse = %+v", p)
+	}
+	if !HintReady(link) {
+		t.Error("HintReady = false")
+	}
+	// A film link after it does not replace the episode already named.
+	if p := Parse("chunk.mp4", link+"\nhttps://www.themoviedb.org/movie/603"); p.ID() != 197890 {
+		t.Errorf("ID = %d", p.ID())
+	}
+}

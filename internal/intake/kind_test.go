@@ -120,3 +120,27 @@ func TestFailedFilmLookupLeavesTheFileForLater(t *testing.T) {
 		t.Fatalf("caption = %q", caption(w, 10))
 	}
 }
+
+func TestFailedFilmLookupsDoNotStarveOlderFiles(t *testing.T) {
+	w := newWorld()
+	w.put(film(10, 1000, "old.mkv", "Dune (2021)\nhttps://www.themoviedb.org/movie/438631"))
+	for i := 1; i <= maxPerPass; i++ {
+		w.put(film(10+i, int64(1000+i), "clip.mkv", "Dune (2021)\ntmdb 603"))
+	}
+	svc := newInstall(t, w, 11, newKey(t))
+	withFilm(svc, tmdb.Title{}, errors.New("tmdb is down"))
+	passes(t, 6, svc)
+	if meta := onlyPost(t, w); meta.TMDB != 438631 {
+		t.Fatalf("meta = %+v", meta)
+	}
+}
+
+func TestSpecialsLinkIsPublishedAsAnEpisode(t *testing.T) {
+	w := newWorld()
+	w.put(film(10, 1000, "chunk.mp4", radioactive+"https://www.themoviedb.org/tv/197890/season/0/episode/3"))
+	svc := newInstall(t, w, 11, newKey(t))
+	passes(t, 3, svc)
+	if meta := onlyPost(t, w); meta.Kind != "e" || meta.TMDB != 197890 || meta.Season != 0 || meta.Episode != 3 {
+		t.Fatalf("meta = %+v", meta)
+	}
+}

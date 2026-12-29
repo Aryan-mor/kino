@@ -222,8 +222,8 @@ func (s *Service) Pass(ctx context.Context) error {
 // failed counts a failed try. After maxTries the file is rejected with the error, so it stops
 // coming first in the queue.
 func (s *Service) failed(ctx context.Context, id int, err error) {
-	var lost unreadable
-	if errors.As(err, &lost) {
+	var later postponed
+	if errors.As(err, &later) {
 		s.rest(ctx, id, err)
 		return
 	}
@@ -504,7 +504,7 @@ func (s *Service) describe(ctx context.Context, file *media.File) (meta sign.Met
 		return sign.Meta{}, whyUnidentified, nil
 	}
 	if why, err := s.doubt(ctx, p); err != nil {
-		return sign.Meta{}, "", transient{err}
+		return sign.Meta{}, "", postponed{err}
 	} else if why != "" {
 		return sign.Meta{}, why, nil
 	}

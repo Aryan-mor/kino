@@ -145,7 +145,7 @@ func Parse(fileName, caption string) Parsed {
 	switch {
 	case ref.ok:
 		p.TMDBID = ref.id
-		if ref.tv && ref.season > 0 && ref.episode > 0 {
+		if ref.namesEpisode() {
 			p.Episode = true
 			p.Season = ref.season
 			p.Number = ref.episode
@@ -201,7 +201,7 @@ func HintReady(text string) bool {
 		return false
 	}
 	ref := tmdbPage(text)
-	return !ref.ok || !ref.tv || (ref.season > 0 && ref.episode > 0)
+	return !ref.tv || ref.namesEpisode()
 }
 
 type tmdbRef struct {
@@ -213,13 +213,17 @@ type tmdbRef struct {
 	ok      bool
 }
 
+// namesEpisode reports a link to one episode. Season 0 holds the specials, so the episode number
+// is what tells.
+func (r tmdbRef) namesEpisode() bool { return r.tv && r.episode > 0 }
+
 // tmdbPage returns the first link that names a film or one episode, so that a later, fuller link
 // corrects a link to a whole series. With only series links, the first of them stands.
 func tmdbPage(s string) tmdbRef {
 	var series tmdbRef
 	for _, m := range reTMDBPage.FindAllStringSubmatch(s, -1) {
 		ref := pageRef(m)
-		if ref.ok && (ref.movie || ref.season > 0 && ref.episode > 0) {
+		if ref.movie || ref.namesEpisode() {
 			return ref
 		}
 		if !series.ok {
