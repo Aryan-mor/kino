@@ -197,10 +197,13 @@ func hasMarker(name, word string) bool {
 
 // pickEpisode returns the file for one episode. With several files and no match it returns
 // nil, because a season pack's first entry is usually another episode. A single file is taken
-// unless its name states another season.
+// unless its name states another season, or for a special another episode.
 func pickEpisode(files []SubFile, season, episode int) *SubFile {
 	if len(files) == 1 {
-		if se := parseSeasonEpisode(files[0].Name); se.hasS && se.season != season {
+		se := parseSeasonEpisode(path.Base(files[0].Name))
+		otherSeason := se.hasS && se.season != season
+		otherSpecial := season == 0 && se.hasE && se.episode != episode
+		if otherSeason || otherSpecial {
 			return nil
 		}
 		return &files[0]
