@@ -9,7 +9,7 @@ import (
 
 const (
 	helpText = "Send me a video, then its TMDB id or link. I add it to the library at once, ahead of the queue.\n\n" +
-		"You can also send a Telegram bot link, or forward a post that holds one. I open it, send you the file, and ask before indexing a video.\n\n" +
+		"You can also send a Telegram bot link, or forward a post that holds one. I open it, send you the file, and ask before indexing a video. When such a post has a video of its own, I ask first.\n\n" +
 		"Examples:\n" +
 		"603\n" +
 		"https://www.themoviedb.org/movie/603\n" +
@@ -29,6 +29,7 @@ const (
 	indexYesText     = "Yes, index it"
 	typeMovieText    = "🎬 Movie or Series"
 	typeHomeText     = "🏠 Personal Video"
+	typeLinksText    = "🔗 Check Links Inside"
 	confirmIndexText = "✅ Confirm & Index"
 	changeSEText     = "✏️ Change S/E"
 	searchAgainText  = "🔍 Search again"

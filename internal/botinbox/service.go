@@ -8,6 +8,7 @@ package botinbox
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,6 +39,7 @@ type Bot interface {
 	AnswerButton(ctx context.Context, botID, queryID int64) error
 	AnswerInline(ctx context.Context, botID, queryID int64, results []tgpool.InlineResult, cacheTime int) error
 	PrivateVideo(ctx context.Context, botID int64, messageID int) (*media.File, error)
+	PrivateLinks(ctx context.Context, botID, userID int64, messageID int) ([]string, error)
 }
 
 // Titles finds the name of a TMDB id.
@@ -66,8 +68,10 @@ type Service struct {
 	in    chan tgpool.Private
 	jobs  chan job
 	fetch chan fetchJob
-	// waiting is the videos that still miss something, oldest first. Only the talk loop uses it.
+	// waiting is the videos that still miss something, oldest first. wmu guards it, because the talk
+	// loop and the link loop both add to it.
 	waiting map[chat][]*draft
+	wmu     *sync.Mutex
 	queued  map[int64]int
 	qmu     *sync.Mutex
 }
@@ -113,6 +117,7 @@ func New(s Service) *Service {
 	s.waiting = map[chat][]*draft{}
 	s.queued = map[int64]int{}
 	s.qmu = &sync.Mutex{}
+	s.wmu = &sync.Mutex{}
 	return &s
 }
 
@@ -193,30 +198,38 @@ func (s *Service) handle(ctx context.Context, m tgpool.Private) {
 	case m.QueryID != 0:
 		s.pressed(ctx, c, m)
 	default:
-		if links := tguser.StartURLs(m.Text, m.URLs); len(links) > 0 {
-			s.takeLinks(c, m, links)
-			return
-		}
 		if m.Video != nil {
 			s.received(ctx, c, m)
+			return
+		}
+		if links := tguser.StartURLs(m.Text, m.URLs); len(links) > 0 {
+			s.takeLinks(c, m.MessageID, links)
 			return
 		}
 		s.told(ctx, c, m)
 	}
 }
 
-// received starts a talk about a video. Its caption or its name may already say everything.
+// received starts a talk about a video. Its caption or its name may already say everything,
+// unless its post also holds bot links: then the person says whether to open those instead.
 func (s *Service) received(ctx context.Context, c chat, m tgpool.Private) {
-	d := &draft{messageID: m.MessageID, video: *m.Video, ref: naming.ParseRef(m.Text)}
-	if d.ref.TMDB == 0 {
-		d.ref.TMDB = naming.Parse(d.video.FileName, d.video.Caption).TMDBID
-	}
+	d := &draft{messageID: m.MessageID, video: *m.Video, ref: knownRef(m.Text, *m.Video)}
 	s.keep(c, d)
-	if d.ref.TMDB == 0 {
-		s.askType(ctx, c, d)
+	linked := len(tguser.StartURLs(m.Text, m.URLs)) > 0
+	if linked || d.ref.TMDB == 0 {
+		s.askType(ctx, c, d, linked)
 		return
 	}
 	s.settle(ctx, c, d)
+}
+
+// knownRef is the title that the text sent with a video, or its file, already names.
+func knownRef(text string, video media.File) naming.Ref {
+	ref := naming.ParseRef(text)
+	if ref.TMDB == 0 {
+		ref.TMDB = naming.Parse(video.FileName, video.Caption).TMDBID
+	}
+	return ref
 }
 
 // told reads a text: a personal video name, an id, an episode, or a question for help.
@@ -289,7 +302,7 @@ func (s *Service) told(ctx context.Context, c chat, m tgpool.Private) {
 // meant finds the waiting videos a loose text talks about. One series id names a whole batch, as
 // long as every file says which episode it is.
 func (s *Service) meant(c chat, ref naming.Ref) (drafts []*draft, problem string) {
-	all := s.waiting[c]
+	all := s.drafts(c)
 	if len(all) == 0 {
 		return nil, noVideoText
 	}
@@ -330,7 +343,7 @@ func (s *Service) name(ctx context.Context, c chat, d *draft, ref naming.Ref) {
 	s.settle(ctx, c, d)
 }
 
-// pressed reads the answer to "movie/series or personal video", "film or series", or the index button.
+// pressed reads the answer to "what is this video", "film or series", or the index button.
 func (s *Service) pressed(ctx context.Context, c chat, m tgpool.Private) {
 	if err := s.Bot.AnswerButton(ctx, m.BotID, m.QueryID); err != nil {
 		s.Log.Debug("cannot answer a button", "err", err)
@@ -372,12 +385,23 @@ func (s *Service) pressed(ctx context.Context, c chat, m tgpool.Private) {
 			return
 		}
 		d.home = home
-		s.keep(c, d)
-		if home {
-			s.say(ctx, c, d.messageID, askHomeNameText(d.video.FileName))
-			return
+		// A video read again after a restart has lost the title its caption or name says.
+		if d.ref.TMDB == 0 {
+			d.ref = knownRef(d.video.Caption, d.video)
 		}
-		s.say(ctx, c, d.messageID, askIDText(d.video.FileName))
+		s.keep(c, d)
+		switch {
+		case home:
+			s.say(ctx, c, d.messageID, askHomeNameText(d.video.FileName))
+		case d.ref.TMDB > 0:
+			s.settle(ctx, c, d)
+		default:
+			s.say(ctx, c, d.messageID, askIDText(d.video.FileName))
+		}
+		return
+	}
+	if messageID, ok := readLinksButton(m.Button); ok {
+		s.openInside(ctx, c, m.MessageID, messageID)
 		return
 	}
 	if messageID, ok := readIndexButton(m.Button); ok {
@@ -415,7 +439,7 @@ func (s *Service) pressed(ctx context.Context, c chat, m tgpool.Private) {
 }
 
 func (s *Service) waitingHome(c chat, messageID int) *draft {
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.messageID == messageID && d.home {
 			return d
 		}
@@ -425,7 +449,7 @@ func (s *Service) waitingHome(c chat, messageID int) *draft {
 
 func (s *Service) waitingHomes(c chat) []*draft {
 	var out []*draft
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.home {
 			out = append(out, d)
 		}
@@ -434,7 +458,7 @@ func (s *Service) waitingHomes(c chat) []*draft {
 }
 
 func (s *Service) waitingByID(c chat, messageID int) *draft {
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.messageID == messageID {
 			return d
 		}
@@ -443,7 +467,7 @@ func (s *Service) waitingByID(c chat, messageID int) *draft {
 }
 
 func (s *Service) waitingEpisode(c chat, messageID int) *draft {
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.messageID == messageID && d.askEpisode {
 			return d
 		}
@@ -453,7 +477,7 @@ func (s *Service) waitingEpisode(c chat, messageID int) *draft {
 
 func (s *Service) waitingEpisodes(c chat) []*draft {
 	var out []*draft
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.askEpisode {
 			out = append(out, d)
 		}
@@ -491,7 +515,7 @@ func (s *Service) handleInlineSelection(ctx context.Context, c chat, m tgpool.Pr
 		}
 		drafts = []*draft{d}
 	} else {
-		all := s.waiting[c]
+		all := s.drafts(c)
 		if len(all) == 0 {
 			s.say(ctx, c, m.MessageID, noVideoText)
 			return
@@ -636,21 +660,47 @@ func (s *Service) find(ctx context.Context, ref naming.Ref, episode bool) ([]tit
 	return found, nil
 }
 
-func (s *Service) askType(ctx context.Context, c chat, d *draft) {
+// askType asks what a video is. linked adds the choice to open the bot links of its post.
+func (s *Service) askType(ctx context.Context, c chat, d *draft, linked bool) {
 	movieBtn := tgpool.Button{Text: typeMovieText, Data: writeTypeButton(false, d.messageID)}
-	if s.Search != nil {
+	// A title that is already known needs no search: the press comes back and settles it.
+	search := s.Search != nil && d.ref.TMDB == 0
+	if search {
 		movieBtn = tgpool.SwitchInlineButton(typeMovieText, guessQuery(d.video))
 	}
 	buttons := []tgpool.Button{
 		movieBtn,
 		{Text: typeHomeText, Data: writeTypeButton(true, d.messageID)},
 	}
+	if linked {
+		buttons = append(buttons, tgpool.Button{Text: typeLinksText, Data: writeLinksButton(d.messageID)})
+	}
 	sent, err := s.Bot.SendPrivate(ctx, c.bot, c.user, d.messageID, askTypeText(d.video.FileName), buttons)
 	if err != nil {
 		s.Log.Warn("cannot answer a person", "bot", c.bot, "err", err)
 	}
-	if s.Search != nil {
+	if search {
 		d.searchMessage = sent
+	}
+}
+
+// openInside opens the bot links of a video's post instead of adding the video. The links are read
+// again from the message, so the button also works after a restart.
+func (s *Service) openInside(ctx context.Context, c chat, question, messageID int) {
+	links, err := s.Bot.PrivateLinks(ctx, c.bot, c.user, messageID)
+	if err != nil {
+		s.Log.Warn("cannot read a private message", "bot", c.bot, "message", messageID, "err", err)
+		s.say(ctx, c, 0, goneText)
+		return
+	}
+	if len(links) == 0 {
+		s.say(ctx, c, messageID, noLinkText)
+		return
+	}
+	// A refused link leaves the question as it was, so it can be pressed again.
+	if s.takeLinks(c, messageID, links) {
+		s.drop(c, messageID)
+		s.clearButtons(ctx, c, question)
 	}
 }
 
@@ -686,10 +736,18 @@ func (s *Service) say(ctx context.Context, c chat, replyTo int, text string) {
 	}
 }
 
+// drafts is a copy of the videos of a chat that still wait.
+func (s *Service) drafts(c chat) []*draft {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	return slices.Clone(s.waiting[c])
+}
+
 // keep puts a video on the waiting list, once.
 func (s *Service) keep(c chat, d *draft) {
-	s.drop(c, d.messageID)
-	list := append(s.waiting[c], d)
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	list := append(without(s.waiting[c], d.messageID), d)
 	if len(list) > waitingLimit {
 		list = list[len(list)-waitingLimit:]
 	}
@@ -697,12 +755,9 @@ func (s *Service) keep(c chat, d *draft) {
 }
 
 func (s *Service) drop(c chat, messageID int) {
-	var rest []*draft
-	for _, d := range s.waiting[c] {
-		if d.messageID != messageID {
-			rest = append(rest, d)
-		}
-	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	rest := without(s.waiting[c], messageID)
 	if len(rest) == 0 {
 		delete(s.waiting, c)
 		return
@@ -710,9 +765,20 @@ func (s *Service) drop(c chat, messageID int) {
 	s.waiting[c] = rest
 }
 
+// without is the list without the video of a message, as a new slice.
+func without(list []*draft, messageID int) []*draft {
+	var rest []*draft
+	for _, d := range list {
+		if d.messageID != messageID {
+			rest = append(rest, d)
+		}
+	}
+	return rest
+}
+
 // recall finds the video of a message, also after a restart or after it was published.
 func (s *Service) recall(ctx context.Context, c chat, messageID int) (*draft, bool) {
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.messageID == messageID {
 			return d, true
 		}
@@ -725,7 +791,7 @@ func (s *Service) recall(ctx context.Context, c chat, messageID int) (*draft, bo
 	if video == nil {
 		return nil, false
 	}
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.messageID == video.MessageID {
 			return d, true
 		}
@@ -776,8 +842,15 @@ func readTypeButton(data string) (home bool, messageID int, ok bool) {
 	return parts[1] == "h", n, err == nil && n > 0
 }
 
-func readIndexButton(data string) (int, bool) {
-	id, ok := strings.CutPrefix(data, "ix:")
+func readIndexButton(data string) (int, bool) { return readMessageButton("ix:", data) }
+
+func writeLinksButton(messageID int) string { return "ln:" + strconv.Itoa(messageID) }
+
+func readLinksButton(data string) (int, bool) { return readMessageButton("ln:", data) }
+
+// readMessageButton reads button data that is a prefix and a message id.
+func readMessageButton(prefix, data string) (int, bool) {
+	id, ok := strings.CutPrefix(data, prefix)
 	if !ok {
 		return 0, false
 	}
@@ -785,25 +858,27 @@ func readIndexButton(data string) (int, bool) {
 	return n, err == nil && n > 0
 }
 
-func (s *Service) takeLinks(c chat, m tgpool.Private, urls []string) {
+// takeLinks queues bot links and reports whether it took them.
+func (s *Service) takeLinks(c chat, replyTo int, urls []string) bool {
 	if s.Fetch == nil {
-		s.say(context.Background(), c, m.MessageID, noAccountText)
-		return
+		s.say(context.Background(), c, replyTo, noAccountText)
+		return false
 	}
 	s.qmu.Lock()
 	if s.queued[c.user] >= fetchWaitLimit {
 		s.qmu.Unlock()
-		s.say(context.Background(), c, m.MessageID, fetchBusyText)
-		return
+		s.say(context.Background(), c, replyTo, fetchBusyText)
+		return false
 	}
 	s.queued[c.user]++
 	s.qmu.Unlock()
 	if s.NewsWait != nil {
 		s.NewsWait()
 	}
-	s.say(context.Background(), c, m.MessageID, fetchWaitText)
+	s.say(context.Background(), c, replyTo, fetchWaitText)
 	select {
-	case s.fetch <- fetchJob{chat: c, replyTo: m.MessageID, urls: urls}:
+	case s.fetch <- fetchJob{chat: c, replyTo: replyTo, urls: urls}:
+		return true
 	default:
 		s.qmu.Lock()
 		s.queued[c.user]--
@@ -811,7 +886,8 @@ func (s *Service) takeLinks(c chat, m tgpool.Private, urls []string) {
 		if s.NewsDone != nil {
 			s.NewsDone()
 		}
-		s.say(context.Background(), c, m.MessageID, fetchBusyText)
+		s.say(context.Background(), c, replyTo, fetchBusyText)
+		return false
 	}
 }
 

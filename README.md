@@ -178,6 +178,7 @@ message and what to do. Everything else in this file is optional detail.
 - AI apps can search the library and request titles over MCP, and terminal commands manage a running Kino
 - Send a video to one of your bots with its TMDB id, and it is added ahead of the queue
 - Send a Telegram bot link, or forward a post that holds one, and the bot opens it and sends you the file
+  (a post with a video of its own is asked about first)
 - Optional external Jellyfin, Seerr, channel forwarding and local media upload
 
 ## Languages
@@ -496,6 +497,10 @@ Someone with access can change and delete files in the channel. To let a person 
 
 The video is copied into your channel and added at once, ahead of the videos that wait in the queue. To
 correct a wrong title, answer the video in the chat with the right id.
+
+A video whose post also holds a bot link is not opened or added right away. The bot asks what to do:
+**Movie or Series**, **Personal Video**, or **Check Links Inside**, which opens the links and sends you
+their files.
 
 You can also paste a Telegram bot link, such as `https://t.me/SomeBot?start=…`, or forward a post
 that holds one. A signed-in account has to be present: a bot cannot open another bot. The account
