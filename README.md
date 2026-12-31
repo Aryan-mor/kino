@@ -692,6 +692,9 @@ until it restarts.
 
 ### Favorites and requests
 
+With the built-in media server you can also mark a favorite in the desktop app: open a film or series in
+Explore. It works before the library has the title too, and apps show the mark once its files arrive.
+
 For a title that is a favorite, or that somebody requested, Kino does more to find a subtitle. It also asks
 OpenSubtitles and SubDL and searches the hashtag of the title on Telegram, when you set those up. If your language is found
 nowhere and you have a Gemini key, an English subtitle is translated: one that came with the video when

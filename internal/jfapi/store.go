@@ -44,6 +44,12 @@ CREATE TABLE IF NOT EXISTS playback (
 	favorite       INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (user_id, item_id)
 );
+CREATE TABLE IF NOT EXISTS waiting_favorites (
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	series  INTEGER NOT NULL,
+	tmdb    INTEGER NOT NULL,
+	PRIMARY KEY (user_id, series, tmdb)
+);
 CREATE TABLE IF NOT EXISTS playlists (
 	id         TEXT PRIMARY KEY,
 	user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

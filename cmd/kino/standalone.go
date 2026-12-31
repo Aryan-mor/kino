@@ -197,8 +197,23 @@ func (b *builtin) panel(cfg config.Config, cache *blockstore.Store, token string
 		&indexer.Panel{Indexer: b.indexer.Load},
 		b.rulesPanel(cfg),
 		&localplay.Panel{Service: b.played},
-		&explore.Panel{Library: b.api, ChannelID: cfg.ChannelID, Delete: b.deleteFile, Token: token, Log: log},
+		&explore.Panel{
+			Library: b.api, ChannelID: cfg.ChannelID, Delete: b.deleteFile, Owner: b.owner, Token: token, Log: log,
+		},
 	}
+}
+
+// owner is the account whose favorites the desktop app shows.
+func (b *builtin) owner(ctx context.Context) (string, error) {
+	users, err := b.store.Users(ctx)
+	if err != nil {
+		return "", err
+	}
+	owner := jfapi.Owner(users, b.login.Get().User)
+	if owner.ID == "" {
+		return "", errors.New("there is no administrator")
+	}
+	return owner.ID, nil
 }
 
 // deleteFile removes a post from the library channel. The indexer comes up after the panel does.

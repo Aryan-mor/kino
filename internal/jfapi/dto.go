@@ -379,7 +379,7 @@ func displayPath(f media.File) string {
 
 // items draws a list for one user.
 func (s *Server) items(ctx context.Context, userID string, nodes []*node) ([]itemDTO, error) {
-	plays, err := s.store.PlayStates(ctx, userID)
+	plays, err := s.playStates(ctx, userID)
 	if err != nil {
 		return nil, err
 	}

@@ -12,6 +12,7 @@ const READ_INFO = "GET /panel/kino-info";
 const READ_REQUESTS = "GET /panel/requests";
 const DISCOVER = "GET /panel/discover";
 const READ_FILES = "POST /panel/explore/files";
+const SAVE_FAVORITE = "POST /panel/explore/favorite";
 const SEASONS = "GET /panel/shows/5/seasons";
 const DELETE_FILE = `DELETE /panel/explore/files/${ID}`;
 
@@ -55,10 +56,19 @@ interface Setup {
   files?: object[];
   seasons?: object[];
   tmdbConfigured?: boolean;
+  /** Answers that replace or add to the usual ones. */
+  routes?: Parameters<typeof fakeService>[0];
 }
 
 const show = (
-  { found = [], requests = [], files = [file], seasons = [], tmdbConfigured = true }: Setup,
+  {
+    found = [],
+    requests = [],
+    files = [file],
+    seasons = [],
+    tmdbConfigured = true,
+    routes = {},
+  }: Setup,
   overrides: Parameters<typeof fakeService>[1] = {},
 ) => {
   const service = fakeService(
@@ -75,6 +85,7 @@ const show = (
         tmdbConfigured
           ? { body: { items: seasons, requested: requests.length > 0 } }
           : { status: 404, body: { error: "Kino has no TMDB key" } },
+      ...routes,
     },
     overrides,
   );
@@ -308,4 +319,63 @@ it("shows the episodes of a show without a TMDB key", async () => {
   await click("Long Show");
 
   expect(await screen.findByText("Show.S01E01.mkv")).toBeDefined();
+});
+
+it("keeps and drops the favorite mark of a title", async () => {
+  const user = userEvent.setup();
+  const sent: unknown[] = [];
+  show({
+    found: [film],
+    routes: {
+      [READ_FILES]: () => ({ body: { items: [], favorite: false } }),
+      [SAVE_FAVORITE]: (body) => {
+        const { favorite } = body as { favorite: boolean };
+        sent.push(body);
+        return { body: { favorite } };
+      },
+    },
+  });
+  await search();
+  await click("Files of Here Film");
+  const dialog = await screen.findByRole("dialog", { name: "Here Film" });
+
+  await user.click(await within(dialog).findByRole("button", { name: "Add to favorites" }));
+  await user.click(await within(dialog).findByRole("button", { name: "Remove from favorites" }));
+
+  expect(await within(dialog).findByRole("button", { name: "Add to favorites" })).toBeDefined();
+  expect(sent).toEqual([
+    { type: "movie", tmdb: 1, favorite: true },
+    { type: "movie", tmdb: 1, favorite: false },
+  ]);
+});
+
+it("offers no mark when the service does not say whether there is one", async () => {
+  show({ found: [film] });
+  await search();
+  await click("Files of Here Film");
+  const dialog = await screen.findByRole("dialog", { name: "Here Film" });
+
+  expect(await within(dialog).findByRole("button", { name: /^Play / })).toBeDefined();
+  expect(within(dialog).queryByRole("button", { name: /favorites/ })).toBeNull();
+});
+
+it("keeps the old mark when the service does not save it", async () => {
+  const user = userEvent.setup();
+  show({
+    found: [film],
+    routes: {
+      [READ_FILES]: () => ({ body: { items: [], favorite: false } }),
+      [SAVE_FAVORITE]: () => ({ status: 500, body: { error: "that did not work" } }),
+    },
+  });
+  await search();
+  await click("Files of Here Film");
+  const dialog = await screen.findByRole("dialog", { name: "Here Film" });
+
+  await user.click(await within(dialog).findByRole("button", { name: "Add to favorites" }));
+
+  await vi.waitFor(() => {
+    const add = within(dialog).getByRole("button", { name: "Add to favorites" });
+    expect(add.hasAttribute("disabled")).toBe(false);
+  });
 });

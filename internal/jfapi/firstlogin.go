@@ -36,6 +36,21 @@ func (f *FirstLogin) Get() Login {
 	return f.login
 }
 
+// Owner is the account that what is done in the desktop app belongs to: the first login, or else
+// the first administrator. It is empty when there is neither.
+func Owner(users []User, login string) User {
+	var first User
+	for _, u := range users {
+		if u.Name == login {
+			return u
+		}
+		if u.Admin && first.ID == "" {
+			first = u
+		}
+	}
+	return first
+}
+
 // forget removes the login, also from the disk, when it is the one of this user.
 func (f *FirstLogin) forget(name string) error {
 	f.mu.Lock()

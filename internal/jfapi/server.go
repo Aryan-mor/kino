@@ -348,7 +348,18 @@ func (s *Server) Favorites(ctx context.Context) (movies, series map[int]bool, er
 	if err != nil {
 		return nil, nil, err
 	}
+	waiting, err := s.store.allWaitingFavorites(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	movies, series = map[int]bool{}, map[int]bool{}
+	for key := range waiting {
+		if key.series {
+			series[key.tmdb] = true
+		} else {
+			movies[key.tmdb] = true
+		}
+	}
 	for _, id := range ids {
 		n := snap.byID[id]
 		if n == nil {
