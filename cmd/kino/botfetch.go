@@ -95,7 +95,7 @@ func (f *linkFetch) deliver(ctx context.Context, botID, userID int64, channelID 
 	if err := f.pool.SetPrivateButtons(ctx, botID, userID, privateID, []tgpool.Button{botinbox.IndexButton(privateID)}); err != nil {
 		return got, err
 	}
-	file, err := f.pool.PrivateVideo(ctx, botID, privateID)
+	file, err := f.pool.PrivateVideo(ctx, botID, userID, privateID)
 	if err != nil {
 		return got, err
 	}
