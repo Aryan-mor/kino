@@ -62,7 +62,7 @@ func (b *fakeBot) PrivateVideo(_ context.Context, _ int64, id int) (*media.File,
 	return b.videos[id], nil
 }
 
-func (b *fakeBot) PrivateLinks(_ context.Context, _ int64, id int) ([]string, error) {
+func (b *fakeBot) PrivateLinks(_ context.Context, _, _ int64, id int) ([]string, error) {
 	return b.links[id], nil
 }
 
@@ -462,4 +462,13 @@ func TestAnUnknownTitleWithALinkOffersSearch(t *testing.T) {
 	if len(got.buttons) != 3 || got.buttons[0].SwitchInline == nil || got.buttons[2].Text != typeLinksText {
 		t.Fatalf("asked %+v", got)
 	}
+}
+
+func TestAKnownTitleSurvivesARestart(t *testing.T) {
+	k := newTalk(t)
+	k.linkedVideo(1, "a.mkv", "603")
+	data := k.bot.last().buttons[0].Data
+	clear(k.s.waiting)
+	k.press(55, data)
+	k.wantOne(1, "The Matrix", naming.Ref{TMDB: 603, Movie: true})
 }

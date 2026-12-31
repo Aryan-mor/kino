@@ -172,3 +172,10 @@ func TestSentPrivateIDReadsAShortAnswer(t *testing.T) {
 		t.Fatalf("id = %d, want 42", got)
 	}
 }
+
+func TestOnlyAMessageOfTheChatIsReadForAPerson(t *testing.T) {
+	msg := &tg.Message{PeerID: &tg.PeerUser{UserID: 42}}
+	if !inChatWith(msg, 42) || inChatWith(msg, 43) || inChatWith(&tg.Message{PeerID: &tg.PeerChat{ChatID: 42}}, 42) {
+		t.Fatal("the chat of a message is not checked")
+	}
+}

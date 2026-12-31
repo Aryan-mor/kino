@@ -216,8 +216,8 @@ func (p *Pool) PrivateVideo(ctx context.Context, botID int64, messageID int) (*m
 	return videoOf(msg), nil
 }
 
-// PrivateLinks reads the bot links of a message in a private chat again.
-func (p *Pool) PrivateLinks(ctx context.Context, botID int64, messageID int) ([]string, error) {
+// PrivateLinks reads the bot links of a message in the private chat with userID again.
+func (p *Pool) PrivateLinks(ctx context.Context, botID, userID int64, messageID int) ([]string, error) {
 	b, err := p.findBot(botID)
 	if err != nil {
 		return nil, err
@@ -226,10 +226,16 @@ func (p *Pool) PrivateLinks(ctx context.Context, botID int64, messageID int) ([]
 	if err != nil {
 		return nil, err
 	}
-	if msg == nil {
+	// A bot numbers the messages of all its chats together, and a button's data can be forged.
+	if msg == nil || !inChatWith(msg, userID) {
 		return nil, fmt.Errorf("%w: private message %d", ErrMessageGone, messageID)
 	}
 	return tguser.MessageStartURLs(msg), nil
+}
+
+func inChatWith(m *tg.Message, userID int64) bool {
+	peer, ok := m.PeerID.(*tg.PeerUser)
+	return ok && peer.UserID == userID
 }
 
 // PostPrivate posts a video from a private chat in the channel, from the bot that received it.

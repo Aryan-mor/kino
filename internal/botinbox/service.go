@@ -38,7 +38,7 @@ type Bot interface {
 	AnswerButton(ctx context.Context, botID, queryID int64) error
 	AnswerInline(ctx context.Context, botID, queryID int64, results []tgpool.InlineResult, cacheTime int) error
 	PrivateVideo(ctx context.Context, botID int64, messageID int) (*media.File, error)
-	PrivateLinks(ctx context.Context, botID int64, messageID int) ([]string, error)
+	PrivateLinks(ctx context.Context, botID, userID int64, messageID int) ([]string, error)
 }
 
 // Titles finds the name of a TMDB id.
@@ -209,10 +209,7 @@ func (s *Service) handle(ctx context.Context, m tgpool.Private) {
 // received starts a talk about a video. Its caption or its name may already say everything,
 // unless its post also holds bot links: then the person says whether to open those instead.
 func (s *Service) received(ctx context.Context, c chat, m tgpool.Private) {
-	d := &draft{messageID: m.MessageID, video: *m.Video, ref: naming.ParseRef(m.Text)}
-	if d.ref.TMDB == 0 {
-		d.ref.TMDB = naming.Parse(d.video.FileName, d.video.Caption).TMDBID
-	}
+	d := &draft{messageID: m.MessageID, video: *m.Video, ref: knownRef(m.Text, *m.Video)}
 	s.keep(c, d)
 	linked := len(tguser.StartURLs(m.Text, m.URLs)) > 0
 	if linked || d.ref.TMDB == 0 {
@@ -220,6 +217,15 @@ func (s *Service) received(ctx context.Context, c chat, m tgpool.Private) {
 		return
 	}
 	s.settle(ctx, c, d)
+}
+
+// knownRef is the title that the text sent with a video, or its file, already names.
+func knownRef(text string, video media.File) naming.Ref {
+	ref := naming.ParseRef(text)
+	if ref.TMDB == 0 {
+		ref.TMDB = naming.Parse(video.FileName, video.Caption).TMDBID
+	}
+	return ref
 }
 
 // told reads a text: a personal video name, an id, an episode, or a question for help.
@@ -375,6 +381,10 @@ func (s *Service) pressed(ctx context.Context, c chat, m tgpool.Private) {
 			return
 		}
 		d.home = home
+		// A video read again after a restart has lost the title its caption or name says.
+		if d.ref.TMDB == 0 {
+			d.ref = knownRef(d.video.Caption, d.video)
+		}
 		s.keep(c, d)
 		switch {
 		case home:
@@ -399,7 +409,7 @@ func (s *Service) pressed(ctx context.Context, c chat, m tgpool.Private) {
 		}
 		s.keep(c, d)
 		if d.ref.TMDB == 0 {
-			d.ref.TMDB = naming.Parse(d.video.FileName, d.video.Caption).TMDBID
+			d.ref = knownRef(d.video.Caption, d.video)
 		}
 		if d.ref.TMDB == 0 {
 			s.say(ctx, c, d.messageID, askIDText(d.video.FileName))
@@ -673,7 +683,7 @@ func (s *Service) askType(ctx context.Context, c chat, d *draft, linked bool) {
 // openInside opens the bot links of a video's post instead of adding the video. The links are read
 // again from the message, so the button also works after a restart.
 func (s *Service) openInside(ctx context.Context, c chat, question, messageID int) {
-	links, err := s.Bot.PrivateLinks(ctx, c.bot, messageID)
+	links, err := s.Bot.PrivateLinks(ctx, c.bot, c.user, messageID)
 	if err != nil {
 		s.Log.Warn("cannot read a private message", "bot", c.bot, "message", messageID, "err", err)
 		s.say(ctx, c, 0, goneText)
@@ -683,11 +693,18 @@ func (s *Service) openInside(ctx context.Context, c chat, question, messageID in
 		s.say(ctx, c, messageID, noLinkText)
 		return
 	}
-	// A refused link leaves the question as it was, so it can be pressed again.
-	if s.takeLinks(c, messageID, links) {
-		s.clearButtons(ctx, c, question)
-		s.drop(c, messageID)
+	// The video stops waiting before its links are queued: the files they bring are added to the
+	// same list from another goroutine.
+	d := s.waitingByID(c, messageID)
+	s.drop(c, messageID)
+	if !s.takeLinks(c, messageID, links) {
+		// A refused link leaves the question as it was, so it can be pressed again.
+		if d != nil {
+			s.keep(c, d)
+		}
+		return
 	}
+	s.clearButtons(ctx, c, question)
 }
 
 func (s *Service) clearButtons(ctx context.Context, c chat, messageID int) {
