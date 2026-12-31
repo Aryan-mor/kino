@@ -26,8 +26,17 @@ let files = {
   ],
 };
 
+const favorites = new Set(["movie:1"]);
+
 export const changes = {
-  "/panel/explore/files": ({ type, tmdb }) => ({ items: files[`${type}:${tmdb}`] ?? [] }),
+  "/panel/explore/files": ({ type, tmdb }) => ({
+    items: files[`${type}:${tmdb}`] ?? [],
+    favorite: favorites.has(`${type}:${tmdb}`),
+  }),
+  "/panel/explore/favorite": ({ type, tmdb, favorite }) => {
+    favorites[favorite ? "add" : "delete"](`${type}:${tmdb}`);
+    return { favorite };
+  },
 };
 
 /** Answers a path such as "/panel/explore/files/abc". */

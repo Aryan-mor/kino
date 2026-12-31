@@ -1,4 +1,5 @@
-// Package explore lets the desktop app look at the files of a title, play one and delete one.
+// Package explore lets the desktop app look at the files of a title, play one and delete one, and
+// mark the title as a favorite.
 package explore
 
 import (
@@ -26,6 +27,8 @@ type Library interface {
 	Copies(ctx context.Context, series bool, tmdb int) ([]jfapi.Copy, error)
 	CopyFile(ctx context.Context, id string) (media.File, error)
 	Forget()
+	Favorite(ctx context.Context, userID string, series bool, tmdb int) (bool, error)
+	SetFavorite(ctx context.Context, userID string, series bool, tmdb int, favorite bool) error
 }
 
 // Panel serves the files of the library to the desktop app.
@@ -36,6 +39,8 @@ type Panel struct {
 	ChannelID int64
 	// Delete removes a post from the channel and from the library.
 	Delete func(ctx context.Context, messageID int) error
+	// Owner is the account whose favorites the app shows and changes.
+	Owner func(ctx context.Context) (userID string, err error)
 	// Token opens the stream address of a file.
 	Token string
 	Log   *slog.Logger
@@ -46,6 +51,7 @@ func (p *Panel) Mount(mux *http.ServeMux, prefix string, guard func(http.Handler
 	// A POST, because reading the subtitles beside a film can take longer than the app waits for a GET.
 	mux.HandleFunc("POST "+prefix+"/explore/files", guard(p.handleFiles))
 	mux.HandleFunc("GET "+prefix+"/explore/files/{id}/stream", guard(p.handleStream))
+	mux.HandleFunc("POST "+prefix+"/explore/favorite", guard(p.handleFavorite))
 	mux.HandleFunc("DELETE "+prefix+"/explore/files/{id}", guard(p.handleDelete))
 }
 
@@ -83,17 +89,26 @@ func (p *Panel) view(c jfapi.Copy) fileView {
 	}
 }
 
+type titleRef struct {
+	Type string `json:"type"`
+	TMDB int    `json:"tmdb"`
+}
+
+func (t titleRef) valid() bool { return t.TMDB > 0 && (t.Type == "movie" || t.Type == "tv") }
+
+func (t titleRef) series() bool { return t.Type == "tv" }
+
+func readBody(w http.ResponseWriter, r *http.Request, into any) error {
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(into)
+}
+
 func (p *Panel) handleFiles(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Type string `json:"type"`
-		TMDB int    `json:"tmdb"`
-	}
-	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&body)
-	if err != nil || body.TMDB <= 0 || (body.Type != "movie" && body.Type != "tv") {
+	var body titleRef
+	if err := readBody(w, r, &body); err != nil || !body.valid() {
 		refuse(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	copies, err := p.Library.Copies(r.Context(), body.Type == "tv", body.TMDB)
+	copies, err := p.Library.Copies(r.Context(), body.series(), body.TMDB)
 	if err != nil {
 		p.fail(w, err)
 		return
@@ -102,7 +117,43 @@ func (p *Panel) handleFiles(w http.ResponseWriter, r *http.Request) {
 	for _, c := range copies {
 		items = append(items, p.view(c))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	answer := map[string]any{"items": items}
+	// The files can still be played and deleted when the mark cannot be read. The app hides it then.
+	if favorite, err := p.favorite(r.Context(), body); err != nil {
+		p.Log.Warn("cannot read a favorite", "err", err)
+	} else {
+		answer["favorite"] = favorite
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+func (p *Panel) favorite(ctx context.Context, title titleRef) (bool, error) {
+	userID, err := p.Owner(ctx)
+	if err != nil {
+		return false, err
+	}
+	return p.Library.Favorite(ctx, userID, title.series(), title.TMDB)
+}
+
+func (p *Panel) handleFavorite(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		titleRef
+		Favorite *bool `json:"favorite"`
+	}
+	if err := readBody(w, r, &body); err != nil || !body.valid() || body.Favorite == nil {
+		refuse(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	userID, err := p.Owner(r.Context())
+	if err != nil {
+		p.fail(w, err)
+		return
+	}
+	if err := p.Library.SetFavorite(r.Context(), userID, body.series(), body.TMDB, *body.Favorite); err != nil {
+		p.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"favorite": *body.Favorite})
 }
 
 // handleStream gives the path a player opens, on the address the app already uses.

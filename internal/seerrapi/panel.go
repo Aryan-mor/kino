@@ -146,17 +146,7 @@ func (p *Panel) admin(ctx context.Context) (jfapi.User, error) {
 	if err != nil {
 		return jfapi.User{}, err
 	}
-	var first jfapi.User
-	name := p.Login().User
-	for _, u := range users {
-		if u.Name == name {
-			return u, nil
-		}
-		if u.Admin && first.ID == "" {
-			first = u
-		}
-	}
-	return first, nil
+	return jfapi.Owner(users, p.Login().User), nil
 }
 
 type requestView struct {

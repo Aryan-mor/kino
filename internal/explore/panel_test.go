@@ -2,6 +2,8 @@ package explore
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,6 +21,20 @@ const channel = 77
 type fakeLibrary struct {
 	files     map[string]media.File
 	forgotten int
+	favorites map[string]bool
+}
+
+func favoriteKey(userID string, series bool, tmdb int) string {
+	return fmt.Sprint(userID, series, tmdb)
+}
+
+func (f *fakeLibrary) Favorite(_ context.Context, userID string, series bool, tmdb int) (bool, error) {
+	return f.favorites[favoriteKey(userID, series, tmdb)], nil
+}
+
+func (f *fakeLibrary) SetFavorite(_ context.Context, userID string, series bool, tmdb int, favorite bool) error {
+	f.favorites[favoriteKey(userID, series, tmdb)] = favorite
+	return nil
 }
 
 func (f *fakeLibrary) Copies(_ context.Context, series bool, tmdb int) ([]jfapi.Copy, error) {
@@ -42,23 +58,26 @@ type rig struct {
 	*testing.T
 	mux     *http.ServeMux
 	library *fakeLibrary
+	panel   *Panel
 	deleted []int
 }
 
 func newRig(t *testing.T) *rig {
-	r := &rig{T: t, mux: http.NewServeMux(), library: &fakeLibrary{files: map[string]media.File{
+	r := &rig{T: t, mux: http.NewServeMux(), library: &fakeLibrary{favorites: map[string]bool{}, files: map[string]media.File{
 		"a1": {MessageID: 9, ChannelID: channel, FileName: "The.Matrix.1999.1080p.mkv", Size: 5},
 		// The same message number in the home channel and among the files of this computer.
 		"b2": {MessageID: 9, ChannelID: 88},
 		"c3": {MessageID: 9, Backend: "local", Key: "film.mkv"},
 	}}}
 	panel := &Panel{
-		Library: r.library, ChannelID: channel, Token: "secret", Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Library: r.library, ChannelID: channel, Token: "secret",
+		Owner: func(context.Context) (string, error) { return "owner", nil }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Delete: func(_ context.Context, id int) error {
 			r.deleted = append(r.deleted, id)
 			return nil
 		},
 	}
+	r.panel = panel
 	panel.Mount(r.mux, "/panel", func(h http.HandlerFunc) http.HandlerFunc { return h })
 	return r
 }
@@ -104,5 +123,30 @@ func TestOnlyFilesOfTheChannelAreDeleted(t *testing.T) {
 	r.ask(http.StatusOK, http.MethodDelete, "/panel/explore/files/a1")
 	if !slices.Equal(r.deleted, []int{9}) || r.library.forgotten != 1 {
 		t.Errorf("deleted = %v, forgotten = %d", r.deleted, r.library.forgotten)
+	}
+}
+
+func TestTheFavoriteOfTheOwner(t *testing.T) {
+	r := newRig(t)
+	const film = `{"type":"movie","tmdb":603}`
+	for _, want := range []string{"true", "false"} {
+		body := r.ask(http.StatusOK, http.MethodPost, "/panel/explore/favorite", `{"type":"movie","tmdb":603,"favorite":`+want+`}`)
+		if !strings.Contains(body, `"favorite":`+want) {
+			t.Errorf("body = %s", body)
+		}
+		if body = r.ask(http.StatusOK, http.MethodPost, "/panel/explore/files", film); !strings.Contains(body, `"favorite":`+want) {
+			t.Errorf("body = %s", body)
+		}
+	}
+	r.ask(http.StatusBadRequest, http.MethodPost, "/panel/explore/favorite", film)
+	r.ask(http.StatusBadRequest, http.MethodPost, "/panel/explore/favorite", `{"type":"song","tmdb":603,"favorite":true}`)
+}
+
+func TestFilesAreListedWhenTheFavoriteCannotBeRead(t *testing.T) {
+	r := newRig(t)
+	r.panel.Owner = func(context.Context) (string, error) { return "", errors.New("no account") }
+	body := r.ask(http.StatusOK, http.MethodPost, "/panel/explore/files", `{"type":"movie","tmdb":603}`)
+	if !strings.Contains(body, `"id":"a1"`) || strings.Contains(body, "favorite") {
+		t.Errorf("body = %s", body)
 	}
 }

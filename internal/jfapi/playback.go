@@ -220,11 +220,16 @@ func (s *Server) mark(w http.ResponseWriter, r *http.Request, nodes func(*node) 
 		ids = append(ids, target.ID)
 	}
 	user := viewer(r)
+	// Settled first, or a waiting mark would come back after this change took it away.
+	if err := s.settleFavorites(r.Context(), user); err != nil {
+		s.fail(w, err)
+		return
+	}
 	if err := s.store.UpdatePlayState(r.Context(), user, ids, change); err != nil {
 		s.fail(w, err)
 		return
 	}
-	plays, err := s.store.PlayStates(r.Context(), user)
+	plays, err := s.playStates(r.Context(), user)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -263,7 +268,7 @@ func (s *Server) handleUserData(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	plays, err := s.store.PlayStates(r.Context(), viewer(r))
+	plays, err := s.playStates(r.Context(), viewer(r))
 	if err != nil {
 		s.fail(w, err)
 		return

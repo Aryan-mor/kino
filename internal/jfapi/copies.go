@@ -29,25 +29,16 @@ func (s *Server) Copies(ctx context.Context, series bool, tmdb int) ([]Copy, err
 	if err != nil {
 		return nil, err
 	}
-	kind := kindMovie
-	if series {
-		kind = kindSeries
-	}
 	var out []Copy
-	for _, view := range snap.views {
-		for _, title := range view.Children {
-			if title.Kind != kind || s.details.tmdbID(title) != tmdb {
-				continue
-			}
-			for _, leaf := range title.leaves() {
-				for _, v := range leaf.Files {
-					// A long series has too many subtitle files beside it to read them all here.
-					one, err := s.describe(ctx, leaf, v, !series)
-					if err != nil {
-						return nil, err
-					}
-					out = append(out, one)
+	for _, title := range s.titles(snap, titleKey{series, tmdb}) {
+		for _, leaf := range title.leaves() {
+			for _, v := range leaf.Files {
+				// A long series has too many subtitle files beside it to read them all here.
+				one, err := s.describe(ctx, leaf, v, !series)
+				if err != nil {
+					return nil, err
 				}
+				out = append(out, one)
 			}
 		}
 	}

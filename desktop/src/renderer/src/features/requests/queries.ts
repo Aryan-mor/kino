@@ -31,9 +31,16 @@ export const useRequestOf = ({ mediaType, tmdbId }: TitleRef) =>
 export const readLibraryFiles = (mediaType: MediaType, tmdbId: number) =>
   ask("/panel/explore/files", { type: mediaType, tmdb: tmdbId }, libraryFilesSchema);
 
+export const libraryFilesKey = (mediaType: MediaType, tmdbId: number) => [
+  ...REQUESTS_KEY,
+  "library-files",
+  mediaType,
+  tmdbId,
+];
+
 export const useLibraryFiles = (mediaType: MediaType, tmdbId: number) =>
   useQuery({
-    queryKey: [...REQUESTS_KEY, "library-files", mediaType, tmdbId],
+    queryKey: libraryFilesKey(mediaType, tmdbId),
     queryFn: () => readLibraryFiles(mediaType, tmdbId),
     refetchInterval: 30_000,
   });

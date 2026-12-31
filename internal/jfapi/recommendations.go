@@ -49,7 +49,7 @@ func (s *Server) handleRecommendations(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	plays, err := s.store.PlayStates(r.Context(), viewer(r))
+	plays, err := s.playStates(r.Context(), viewer(r))
 	if err != nil {
 		s.fail(w, err)
 		return

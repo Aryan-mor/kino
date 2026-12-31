@@ -131,7 +131,14 @@ const libraryFileSchema = z.object({
   deletable: flag,
 });
 
-/** Files the library has of one title. */
-export const libraryFilesSchema = z.object({ items: list(libraryFileSchema) });
+/** Files the library has of one title, and whether the title is a favorite. */
+export const libraryFilesSchema = z.object({
+  items: list(libraryFileSchema),
+  /** Missing from an older service, which has no favorites here. */
+  favorite: z.boolean().optional(),
+});
+
+export const favoriteSchema = z.object({ favorite: z.boolean() });
 
 export type LibraryFile = z.infer<typeof libraryFileSchema>;
+export type LibraryFiles = z.infer<typeof libraryFilesSchema>;

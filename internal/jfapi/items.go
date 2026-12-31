@@ -96,7 +96,7 @@ func (s *Server) handleItems(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	plays, err := s.store.PlayStates(r.Context(), viewer(r))
+	plays, err := s.playStates(r.Context(), viewer(r))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -369,7 +369,7 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	plays, err := s.store.PlayStates(r.Context(), viewer(r))
+	plays, err := s.playStates(r.Context(), viewer(r))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -396,7 +396,7 @@ func (s *Server) handleLatest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := viewer(r)
-	plays, err := s.store.PlayStates(r.Context(), userID)
+	plays, err := s.playStates(r.Context(), userID)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -468,7 +468,7 @@ func (s *Server) handleNextUp(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	plays, err := s.store.PlayStates(r.Context(), viewer(r))
+	plays, err := s.playStates(r.Context(), viewer(r))
 	if err != nil {
 		s.fail(w, err)
 		return

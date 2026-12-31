@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { messageOf } from "@/hooks/use-action";
 import { t } from "@/lib/i18n";
+import { FavoriteButton } from "./favorite-button";
 import { MovieDetails } from "./movie-details";
 import { useRequestOf, useRequests } from "./queries";
 import { RequestStatusBadge } from "./request-status";
@@ -46,6 +47,7 @@ const Heading = ({ title }: { title: TitleRef }) => {
         <DialogDescription>{kindAndYear(title)}</DialogDescription>
         <div className="flex flex-wrap items-center gap-2">
           <State title={title} />
+          <FavoriteButton {...title} />
           <TmdbActions mediaType={mediaType} tmdbId={tmdbId} title={title.title} />
         </div>
         {overview !== "" && (
