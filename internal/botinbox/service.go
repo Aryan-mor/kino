@@ -38,6 +38,7 @@ type Bot interface {
 	AnswerButton(ctx context.Context, botID, queryID int64) error
 	AnswerInline(ctx context.Context, botID, queryID int64, results []tgpool.InlineResult, cacheTime int) error
 	PrivateVideo(ctx context.Context, botID int64, messageID int) (*media.File, error)
+	PrivateLinks(ctx context.Context, botID int64, messageID int) ([]string, error)
 }
 
 // Titles finds the name of a TMDB id.
@@ -193,27 +194,29 @@ func (s *Service) handle(ctx context.Context, m tgpool.Private) {
 	case m.QueryID != 0:
 		s.pressed(ctx, c, m)
 	default:
-		if links := tguser.StartURLs(m.Text, m.URLs); len(links) > 0 {
-			s.takeLinks(c, m, links)
-			return
-		}
 		if m.Video != nil {
 			s.received(ctx, c, m)
+			return
+		}
+		if links := tguser.StartURLs(m.Text, m.URLs); len(links) > 0 {
+			s.takeLinks(c, m.MessageID, links)
 			return
 		}
 		s.told(ctx, c, m)
 	}
 }
 
-// received starts a talk about a video. Its caption or its name may already say everything.
+// received starts a talk about a video. Its caption or its name may already say everything,
+// unless its post also holds bot links: then the person says whether to open those instead.
 func (s *Service) received(ctx context.Context, c chat, m tgpool.Private) {
 	d := &draft{messageID: m.MessageID, video: *m.Video, ref: naming.ParseRef(m.Text)}
 	if d.ref.TMDB == 0 {
 		d.ref.TMDB = naming.Parse(d.video.FileName, d.video.Caption).TMDBID
 	}
 	s.keep(c, d)
-	if d.ref.TMDB == 0 {
-		s.askType(ctx, c, d)
+	linked := len(tguser.StartURLs(m.Text, m.URLs)) > 0
+	if linked || d.ref.TMDB == 0 {
+		s.askType(ctx, c, d, linked)
 		return
 	}
 	s.settle(ctx, c, d)
@@ -330,7 +333,7 @@ func (s *Service) name(ctx context.Context, c chat, d *draft, ref naming.Ref) {
 	s.settle(ctx, c, d)
 }
 
-// pressed reads the answer to "movie/series or personal video", "film or series", or the index button.
+// pressed reads the answer to "what is this video", "film or series", or the index button.
 func (s *Service) pressed(ctx context.Context, c chat, m tgpool.Private) {
 	if err := s.Bot.AnswerButton(ctx, m.BotID, m.QueryID); err != nil {
 		s.Log.Debug("cannot answer a button", "err", err)
@@ -373,11 +376,18 @@ func (s *Service) pressed(ctx context.Context, c chat, m tgpool.Private) {
 		}
 		d.home = home
 		s.keep(c, d)
-		if home {
+		switch {
+		case home:
 			s.say(ctx, c, d.messageID, askHomeNameText(d.video.FileName))
-			return
+		case d.ref.TMDB > 0:
+			s.settle(ctx, c, d)
+		default:
+			s.say(ctx, c, d.messageID, askIDText(d.video.FileName))
 		}
-		s.say(ctx, c, d.messageID, askIDText(d.video.FileName))
+		return
+	}
+	if messageID, ok := readLinksButton(m.Button); ok {
+		s.openInside(ctx, c, m.MessageID, messageID)
 		return
 	}
 	if messageID, ok := readIndexButton(m.Button); ok {
@@ -636,21 +646,47 @@ func (s *Service) find(ctx context.Context, ref naming.Ref, episode bool) ([]tit
 	return found, nil
 }
 
-func (s *Service) askType(ctx context.Context, c chat, d *draft) {
+// askType asks what a video is. linked adds the choice to open the bot links of its post.
+func (s *Service) askType(ctx context.Context, c chat, d *draft, linked bool) {
 	movieBtn := tgpool.Button{Text: typeMovieText, Data: writeTypeButton(false, d.messageID)}
-	if s.Search != nil {
+	// A title that is already known needs no search: the press comes back and settles it.
+	search := s.Search != nil && d.ref.TMDB == 0
+	if search {
 		movieBtn = tgpool.SwitchInlineButton(typeMovieText, guessQuery(d.video))
 	}
 	buttons := []tgpool.Button{
 		movieBtn,
 		{Text: typeHomeText, Data: writeTypeButton(true, d.messageID)},
 	}
+	if linked {
+		buttons = append(buttons, tgpool.Button{Text: typeLinksText, Data: writeLinksButton(d.messageID)})
+	}
 	sent, err := s.Bot.SendPrivate(ctx, c.bot, c.user, d.messageID, askTypeText(d.video.FileName), buttons)
 	if err != nil {
 		s.Log.Warn("cannot answer a person", "bot", c.bot, "err", err)
 	}
-	if s.Search != nil {
+	if search {
 		d.searchMessage = sent
+	}
+}
+
+// openInside opens the bot links of a video's post instead of adding the video. The links are read
+// again from the message, so the button also works after a restart.
+func (s *Service) openInside(ctx context.Context, c chat, question, messageID int) {
+	links, err := s.Bot.PrivateLinks(ctx, c.bot, messageID)
+	if err != nil {
+		s.Log.Warn("cannot read a private message", "bot", c.bot, "message", messageID, "err", err)
+		s.say(ctx, c, 0, goneText)
+		return
+	}
+	if len(links) == 0 {
+		s.say(ctx, c, messageID, noLinkText)
+		return
+	}
+	// A refused link leaves the question as it was, so it can be pressed again.
+	if s.takeLinks(c, messageID, links) {
+		s.clearButtons(ctx, c, question)
+		s.drop(c, messageID)
 	}
 }
 
@@ -776,8 +812,15 @@ func readTypeButton(data string) (home bool, messageID int, ok bool) {
 	return parts[1] == "h", n, err == nil && n > 0
 }
 
-func readIndexButton(data string) (int, bool) {
-	id, ok := strings.CutPrefix(data, "ix:")
+func readIndexButton(data string) (int, bool) { return readMessageButton("ix:", data) }
+
+func writeLinksButton(messageID int) string { return "ln:" + strconv.Itoa(messageID) }
+
+func readLinksButton(data string) (int, bool) { return readMessageButton("ln:", data) }
+
+// readMessageButton reads button data that is a prefix and a message id.
+func readMessageButton(prefix, data string) (int, bool) {
+	id, ok := strings.CutPrefix(data, prefix)
 	if !ok {
 		return 0, false
 	}
@@ -785,25 +828,27 @@ func readIndexButton(data string) (int, bool) {
 	return n, err == nil && n > 0
 }
 
-func (s *Service) takeLinks(c chat, m tgpool.Private, urls []string) {
+// takeLinks queues bot links and reports whether it took them.
+func (s *Service) takeLinks(c chat, replyTo int, urls []string) bool {
 	if s.Fetch == nil {
-		s.say(context.Background(), c, m.MessageID, noAccountText)
-		return
+		s.say(context.Background(), c, replyTo, noAccountText)
+		return false
 	}
 	s.qmu.Lock()
 	if s.queued[c.user] >= fetchWaitLimit {
 		s.qmu.Unlock()
-		s.say(context.Background(), c, m.MessageID, fetchBusyText)
-		return
+		s.say(context.Background(), c, replyTo, fetchBusyText)
+		return false
 	}
 	s.queued[c.user]++
 	s.qmu.Unlock()
 	if s.NewsWait != nil {
 		s.NewsWait()
 	}
-	s.say(context.Background(), c, m.MessageID, fetchWaitText)
+	s.say(context.Background(), c, replyTo, fetchWaitText)
 	select {
-	case s.fetch <- fetchJob{chat: c, replyTo: m.MessageID, urls: urls}:
+	case s.fetch <- fetchJob{chat: c, replyTo: replyTo, urls: urls}:
+		return true
 	default:
 		s.qmu.Lock()
 		s.queued[c.user]--
@@ -811,7 +856,8 @@ func (s *Service) takeLinks(c chat, m tgpool.Private, urls []string) {
 		if s.NewsDone != nil {
 			s.NewsDone()
 		}
-		s.say(context.Background(), c, m.MessageID, fetchBusyText)
+		s.say(context.Background(), c, replyTo, fetchBusyText)
+		return false
 	}
 }
 

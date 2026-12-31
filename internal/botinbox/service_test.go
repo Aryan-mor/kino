@@ -32,6 +32,7 @@ type fakeBot struct {
 	sent     []sent
 	cleared  []int
 	videos   map[int]*media.File
+	links    map[int][]string
 	pushed   int
 	inlined  [][]tgpool.InlineResult
 	inlineID int64
@@ -61,6 +62,10 @@ func (b *fakeBot) PrivateVideo(_ context.Context, _ int64, id int) (*media.File,
 	return b.videos[id], nil
 }
 
+func (b *fakeBot) PrivateLinks(_ context.Context, _ int64, id int) ([]string, error) {
+	return b.links[id], nil
+}
+
 func (b *fakeBot) last() sent {
 	if len(b.sent) == 0 {
 		return sent{}
@@ -85,7 +90,7 @@ type talk struct {
 }
 
 func newTalk(t *testing.T) *talk {
-	bot := &fakeBot{videos: map[int]*media.File{}}
+	bot := &fakeBot{videos: map[int]*media.File{}, links: map[int][]string{}}
 	s := New(Service{
 		Bot: bot,
 		Titles: fakeTitles{
@@ -359,5 +364,102 @@ func TestAForwardedButtonLinkIsOpened(t *testing.T) {
 	}
 	if opened != "https://t.me/filebot?start=zz" {
 		t.Fatalf("opened %q", opened)
+	}
+}
+
+const insideLink = "https://t.me/filebot?start=zz"
+
+// linkedVideo sends a video whose post holds a bot link behind a word of its caption.
+func (k *talk) linkedVideo(id int, name, caption string) {
+	k.t.Helper()
+	f := &media.File{MessageID: id, DocID: int64(id) * 100, FileName: name, Caption: caption, Size: 5}
+	k.bot.videos[id] = f
+	k.bot.links[id] = []string{insideLink}
+	k.s.Fetch = func(context.Context, int64, int64, string) ([]Fetched, error) { return nil, nil }
+	k.s.handle(k.t.Context(), tgpool.Private{
+		BotID: botID, UserID: person, MessageID: id, Text: caption, Video: f, URLs: k.bot.links[id],
+	})
+}
+
+func (k *talk) press(question int, data string) {
+	k.t.Helper()
+	k.s.handle(k.t.Context(), tgpool.Private{BotID: botID, UserID: person, MessageID: question, QueryID: 1, Button: data})
+}
+
+func (k *talk) fetches() []fetchJob {
+	var out []fetchJob
+	for {
+		select {
+		case j := <-k.s.fetch:
+			out = append(out, j)
+		default:
+			return out
+		}
+	}
+}
+
+func (k *talk) wantFetch(replyTo int) {
+	k.t.Helper()
+	got := k.fetches()
+	if len(got) != 1 || got[0].replyTo != replyTo || len(got[0].urls) != 1 || got[0].urls[0] != insideLink {
+		k.t.Fatalf("fetches %+v, want the link of message %d; last answer %q", got, replyTo, k.bot.last().text)
+	}
+}
+
+func TestAVideoWithALinkAsksThreeThings(t *testing.T) {
+	k := newTalk(t)
+	k.linkedVideo(1, "a.mkv", "download")
+	got := k.bot.last()
+	if len(got.buttons) != 3 || got.buttons[0].Text != typeMovieText || got.buttons[1].Text != typeHomeText || got.buttons[2].Text != typeLinksText {
+		t.Fatalf("asked %+v", got)
+	}
+	if len(k.fetches()) != 0 {
+		t.Fatal("the link was opened without asking")
+	}
+	k.press(55, got.buttons[2].Data)
+	k.wantFetch(1)
+	if len(k.s.waiting) != 0 || len(k.bot.cleared) != 1 || k.bot.cleared[0] != 55 {
+		t.Fatalf("waiting %v cleared %v", k.s.waiting, k.bot.cleared)
+	}
+}
+
+func TestTheLinkButtonWorksAfterARestart(t *testing.T) {
+	k := newTalk(t)
+	k.linkedVideo(1, "a.mkv", "download")
+	data := k.bot.last().buttons[2].Data
+	clear(k.s.waiting)
+	k.press(55, data)
+	k.wantFetch(1)
+}
+
+func TestABusyLinkKeepsTheQuestion(t *testing.T) {
+	k := newTalk(t)
+	k.linkedVideo(1, "a.mkv", "download")
+	k.s.queued[person] = fetchWaitLimit
+	k.press(55, k.bot.last().buttons[2].Data)
+	if k.bot.last().text != fetchBusyText || len(k.fetches()) != 0 || len(k.bot.cleared) != 0 || k.s.waitingByID(chat{botID, person}, 1) == nil {
+		t.Fatalf("answered %q, cleared %v", k.bot.last().text, k.bot.cleared)
+	}
+}
+
+func TestAKnownTitleWithALinkIsStillAskedAbout(t *testing.T) {
+	k := newTalk(t)
+	k.s.Search = &fakeSearcher{}
+	k.linkedVideo(1, "a.mkv", "603")
+	got := k.bot.last()
+	if len(got.buttons) != 3 || got.buttons[0].SwitchInline != nil || len(k.queued()) != 0 {
+		t.Fatalf("asked %+v", got)
+	}
+	k.press(55, got.buttons[0].Data)
+	k.wantOne(1, "The Matrix", naming.Ref{TMDB: 603, Movie: true})
+}
+
+func TestAnUnknownTitleWithALinkOffersSearch(t *testing.T) {
+	k := newTalk(t)
+	k.s.Search = &fakeSearcher{}
+	k.linkedVideo(1, "Heat.1995.mkv", "")
+	got := k.bot.last()
+	if len(got.buttons) != 3 || got.buttons[0].SwitchInline == nil || got.buttons[2].Text != typeLinksText {
+		t.Fatalf("asked %+v", got)
 	}
 }
