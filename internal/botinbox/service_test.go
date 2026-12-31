@@ -333,7 +333,7 @@ func TestALinkIsOpenedAndAVideoAsksToIndex(t *testing.T) {
 	}
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, ok := k.s.waiting[chat{botID, person}]; ok {
+		if len(k.s.drafts(chat{botID, person})) > 0 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

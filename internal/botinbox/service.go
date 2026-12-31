@@ -8,6 +8,7 @@ package botinbox
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,8 +68,10 @@ type Service struct {
 	in    chan tgpool.Private
 	jobs  chan job
 	fetch chan fetchJob
-	// waiting is the videos that still miss something, oldest first. Only the talk loop uses it.
+	// waiting is the videos that still miss something, oldest first. wmu guards it, because the talk
+	// loop and the link loop both add to it.
 	waiting map[chat][]*draft
+	wmu     *sync.Mutex
 	queued  map[int64]int
 	qmu     *sync.Mutex
 }
@@ -114,6 +117,7 @@ func New(s Service) *Service {
 	s.waiting = map[chat][]*draft{}
 	s.queued = map[int64]int{}
 	s.qmu = &sync.Mutex{}
+	s.wmu = &sync.Mutex{}
 	return &s
 }
 
@@ -298,7 +302,7 @@ func (s *Service) told(ctx context.Context, c chat, m tgpool.Private) {
 // meant finds the waiting videos a loose text talks about. One series id names a whole batch, as
 // long as every file says which episode it is.
 func (s *Service) meant(c chat, ref naming.Ref) (drafts []*draft, problem string) {
-	all := s.waiting[c]
+	all := s.drafts(c)
 	if len(all) == 0 {
 		return nil, noVideoText
 	}
@@ -409,7 +413,7 @@ func (s *Service) pressed(ctx context.Context, c chat, m tgpool.Private) {
 		}
 		s.keep(c, d)
 		if d.ref.TMDB == 0 {
-			d.ref = knownRef(d.video.Caption, d.video)
+			d.ref.TMDB = naming.Parse(d.video.FileName, d.video.Caption).TMDBID
 		}
 		if d.ref.TMDB == 0 {
 			s.say(ctx, c, d.messageID, askIDText(d.video.FileName))
@@ -435,7 +439,7 @@ func (s *Service) pressed(ctx context.Context, c chat, m tgpool.Private) {
 }
 
 func (s *Service) waitingHome(c chat, messageID int) *draft {
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.messageID == messageID && d.home {
 			return d
 		}
@@ -445,7 +449,7 @@ func (s *Service) waitingHome(c chat, messageID int) *draft {
 
 func (s *Service) waitingHomes(c chat) []*draft {
 	var out []*draft
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.home {
 			out = append(out, d)
 		}
@@ -454,7 +458,7 @@ func (s *Service) waitingHomes(c chat) []*draft {
 }
 
 func (s *Service) waitingByID(c chat, messageID int) *draft {
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.messageID == messageID {
 			return d
 		}
@@ -463,7 +467,7 @@ func (s *Service) waitingByID(c chat, messageID int) *draft {
 }
 
 func (s *Service) waitingEpisode(c chat, messageID int) *draft {
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.messageID == messageID && d.askEpisode {
 			return d
 		}
@@ -473,7 +477,7 @@ func (s *Service) waitingEpisode(c chat, messageID int) *draft {
 
 func (s *Service) waitingEpisodes(c chat) []*draft {
 	var out []*draft
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.askEpisode {
 			out = append(out, d)
 		}
@@ -511,7 +515,7 @@ func (s *Service) handleInlineSelection(ctx context.Context, c chat, m tgpool.Pr
 		}
 		drafts = []*draft{d}
 	} else {
-		all := s.waiting[c]
+		all := s.drafts(c)
 		if len(all) == 0 {
 			s.say(ctx, c, m.MessageID, noVideoText)
 			return
@@ -693,18 +697,11 @@ func (s *Service) openInside(ctx context.Context, c chat, question, messageID in
 		s.say(ctx, c, messageID, noLinkText)
 		return
 	}
-	// The video stops waiting before its links are queued: the files they bring are added to the
-	// same list from another goroutine.
-	d := s.waitingByID(c, messageID)
-	s.drop(c, messageID)
-	if !s.takeLinks(c, messageID, links) {
-		// A refused link leaves the question as it was, so it can be pressed again.
-		if d != nil {
-			s.keep(c, d)
-		}
-		return
+	// A refused link leaves the question as it was, so it can be pressed again.
+	if s.takeLinks(c, messageID, links) {
+		s.drop(c, messageID)
+		s.clearButtons(ctx, c, question)
 	}
-	s.clearButtons(ctx, c, question)
 }
 
 func (s *Service) clearButtons(ctx context.Context, c chat, messageID int) {
@@ -739,10 +736,18 @@ func (s *Service) say(ctx context.Context, c chat, replyTo int, text string) {
 	}
 }
 
+// drafts is a copy of the videos of a chat that still wait.
+func (s *Service) drafts(c chat) []*draft {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	return slices.Clone(s.waiting[c])
+}
+
 // keep puts a video on the waiting list, once.
 func (s *Service) keep(c chat, d *draft) {
-	s.drop(c, d.messageID)
-	list := append(s.waiting[c], d)
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	list := append(without(s.waiting[c], d.messageID), d)
 	if len(list) > waitingLimit {
 		list = list[len(list)-waitingLimit:]
 	}
@@ -750,12 +755,9 @@ func (s *Service) keep(c chat, d *draft) {
 }
 
 func (s *Service) drop(c chat, messageID int) {
-	var rest []*draft
-	for _, d := range s.waiting[c] {
-		if d.messageID != messageID {
-			rest = append(rest, d)
-		}
-	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	rest := without(s.waiting[c], messageID)
 	if len(rest) == 0 {
 		delete(s.waiting, c)
 		return
@@ -763,9 +765,20 @@ func (s *Service) drop(c chat, messageID int) {
 	s.waiting[c] = rest
 }
 
+// without is the list without the video of a message, as a new slice.
+func without(list []*draft, messageID int) []*draft {
+	var rest []*draft
+	for _, d := range list {
+		if d.messageID != messageID {
+			rest = append(rest, d)
+		}
+	}
+	return rest
+}
+
 // recall finds the video of a message, also after a restart or after it was published.
 func (s *Service) recall(ctx context.Context, c chat, messageID int) (*draft, bool) {
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.messageID == messageID {
 			return d, true
 		}
@@ -778,7 +791,7 @@ func (s *Service) recall(ctx context.Context, c chat, messageID int) (*draft, bo
 	if video == nil {
 		return nil, false
 	}
-	for _, d := range s.waiting[c] {
+	for _, d := range s.drafts(c) {
 		if d.messageID == video.MessageID {
 			return d, true
 		}
