@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
 )
 
@@ -173,9 +174,25 @@ func TestSentPrivateIDReadsAShortAnswer(t *testing.T) {
 	}
 }
 
+// oneMessage answers messages.getMessages with one message.
+type oneMessage struct{ msg *tg.Message }
+
+func (o oneMessage) Invoke(_ context.Context, _ bin.Encoder, out bin.Decoder) error {
+	box, ok := out.(*tg.MessagesMessagesBox)
+	if !ok {
+		return errors.New("unexpected call")
+	}
+	box.Messages = &tg.MessagesMessages{Messages: []tg.MessageClass{o.msg}}
+	return nil
+}
+
 func TestOnlyAMessageOfTheChatIsReadForAPerson(t *testing.T) {
-	msg := &tg.Message{PeerID: &tg.PeerUser{UserID: 42}}
-	if !inChatWith(msg, 42) || inChatWith(msg, 43) || inChatWith(&tg.Message{PeerID: &tg.PeerChat{ChatID: 42}}, 42) {
-		t.Fatal("the chat of a message is not checked")
+	msg := &tg.Message{ID: 5, PeerID: &tg.PeerUser{UserID: 42}}
+	b := &bot{api: tg.NewClient(oneMessage{msg}), st: BotStatus{Ready: true}}
+	if got, err := b.chatMessage(t.Context(), 42, 5); err != nil || got != msg {
+		t.Fatalf("own message: %v %v", got, err)
+	}
+	if got, err := b.chatMessage(t.Context(), 43, 5); err != nil || got != nil {
+		t.Fatalf("another person's message: %v %v", got, err)
 	}
 }

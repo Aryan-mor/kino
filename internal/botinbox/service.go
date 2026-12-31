@@ -38,7 +38,7 @@ type Bot interface {
 	SetPrivateButtons(ctx context.Context, botID, userID int64, messageID int, buttons []tgpool.Button) error
 	AnswerButton(ctx context.Context, botID, queryID int64) error
 	AnswerInline(ctx context.Context, botID, queryID int64, results []tgpool.InlineResult, cacheTime int) error
-	PrivateVideo(ctx context.Context, botID int64, messageID int) (*media.File, error)
+	PrivateVideo(ctx context.Context, botID, userID int64, messageID int) (*media.File, error)
 	PrivateLinks(ctx context.Context, botID, userID int64, messageID int) ([]string, error)
 }
 
@@ -783,7 +783,7 @@ func (s *Service) recall(ctx context.Context, c chat, messageID int) (*draft, bo
 			return d, true
 		}
 	}
-	video, err := s.Bot.PrivateVideo(ctx, c.bot, messageID)
+	video, err := s.Bot.PrivateVideo(ctx, c.bot, c.user, messageID)
 	if err != nil {
 		s.Log.Warn("cannot read a private message", "bot", c.bot, "message", messageID, "err", err)
 		return nil, false

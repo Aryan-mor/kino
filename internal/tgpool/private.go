@@ -192,14 +192,14 @@ func (p *Pool) AnswerInline(ctx context.Context, botID, queryID int64, results [
 	return err
 }
 
-// PrivateVideo reads a video again from a private chat. For a message that answers a video, such as
-// a question the bot asked about it, it reads that video. It is nil when there is none.
-func (p *Pool) PrivateVideo(ctx context.Context, botID int64, messageID int) (*media.File, error) {
+// PrivateVideo reads a video again from the private chat with userID. For a message that answers a
+// video, such as a question the bot asked about it, it reads that video. It is nil when there is none.
+func (p *Pool) PrivateVideo(ctx context.Context, botID, userID int64, messageID int) (*media.File, error) {
 	b, err := p.findBot(botID)
 	if err != nil {
 		return nil, err
 	}
-	msg, err := b.privateMessage(ctx, messageID)
+	msg, err := b.chatMessage(ctx, userID, messageID)
 	if err != nil || msg == nil {
 		return nil, err
 	}
@@ -210,7 +210,7 @@ func (p *Pool) PrivateVideo(ctx context.Context, botID int64, messageID int) (*m
 	if asked == 0 {
 		return nil, nil
 	}
-	if msg, err = b.privateMessage(ctx, asked); err != nil || msg == nil {
+	if msg, err = b.chatMessage(ctx, userID, asked); err != nil || msg == nil {
 		return nil, err
 	}
 	return videoOf(msg), nil
@@ -222,20 +222,28 @@ func (p *Pool) PrivateLinks(ctx context.Context, botID, userID int64, messageID 
 	if err != nil {
 		return nil, err
 	}
-	msg, err := b.privateMessage(ctx, messageID)
+	msg, err := b.chatMessage(ctx, userID, messageID)
 	if err != nil {
 		return nil, err
 	}
-	// A bot numbers the messages of all its chats together, and a button's data can be forged.
-	if msg == nil || !inChatWith(msg, userID) {
+	if msg == nil {
 		return nil, fmt.Errorf("%w: private message %d", ErrMessageGone, messageID)
 	}
 	return tguser.MessageStartURLs(msg), nil
 }
 
-func inChatWith(m *tg.Message, userID int64) bool {
-	peer, ok := m.PeerID.(*tg.PeerUser)
-	return ok && peer.UserID == userID
+// chatMessage reads a message of the private chat with userID, or nil when that chat has no such
+// message. A bot numbers the messages of all its chats together, and a button's data can be forged,
+// so an id from a person is only ever read this way.
+func (b *bot) chatMessage(ctx context.Context, userID int64, messageID int) (*tg.Message, error) {
+	msg, err := b.privateMessage(ctx, messageID)
+	if err != nil || msg == nil {
+		return nil, err
+	}
+	if peer, ok := msg.PeerID.(*tg.PeerUser); !ok || peer.UserID != userID {
+		return nil, nil
+	}
+	return msg, nil
 }
 
 // PostPrivate posts a video from a private chat in the channel, from the bot that received it.

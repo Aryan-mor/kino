@@ -58,7 +58,7 @@ func (b *fakeBot) AnswerInline(_ context.Context, _ int64, queryID int64, result
 	return nil
 }
 
-func (b *fakeBot) PrivateVideo(_ context.Context, _ int64, id int) (*media.File, error) {
+func (b *fakeBot) PrivateVideo(_ context.Context, _, _ int64, id int) (*media.File, error) {
 	return b.videos[id], nil
 }
 
