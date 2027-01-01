@@ -15,6 +15,7 @@ const READ_FILES = "POST /panel/explore/files";
 const SAVE_FAVORITE = "POST /panel/explore/favorite";
 const SEASONS = "GET /panel/shows/5/seasons";
 const SEASON_ONE = "GET /panel/shows/5/seasons/1";
+const SPECIALS = "GET /panel/shows/5/seasons/0";
 const DELETE_FILE = `DELETE /panel/explore/files/${ID}`;
 
 const file = {
@@ -332,6 +333,23 @@ it("lists the episodes a season lacks, in order with those it has", async () => 
   expect(rows[1]).toMatch(/Show\.S01E01\.mkv/);
   expect(rows[2]).toMatch(/S01E03.*Finale.*Not aired yet/);
   expect(within(dialog).queryByText("Second")).toBeNull();
+});
+
+it("lists the specials a show lacks", async () => {
+  show({
+    found: [series],
+    files: [episode(0)],
+    routes: {
+      [SPECIALS]: () => ({
+        body: { items: [{ number: 2, name: "Behind the Scenes", aired: true }] },
+      }),
+    },
+  });
+
+  await search();
+  await click("Seasons of Long Show");
+
+  expect(await screen.findByText("Behind the Scenes")).toBeDefined();
 });
 
 it("asks again for a season whose episodes were removed", async () => {

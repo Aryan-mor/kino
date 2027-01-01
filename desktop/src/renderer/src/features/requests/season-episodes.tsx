@@ -32,7 +32,8 @@ interface SeasonEpisodesProps {
 
 /** The episodes of a season in order: those that are here to play, and those that are not. */
 export const SeasonEpisodes = ({ tmdbId, number, season, files }: SeasonEpisodesProps) => {
-  const lacking = season !== undefined && season.have < season.episodes;
+  // TMDB may have more specials than are here, and no count of them comes with the seasons.
+  const lacking = season ? season.have < season.episodes : number === 0;
   const { data, error, isLoading } = useMissingEpisodes(tmdbId, number, lacking);
   // The files are read on their own, so one may have just arrived.
   // An answer from before the season was complete stays in the cache.
@@ -48,7 +49,8 @@ export const SeasonEpisodes = ({ tmdbId, number, season, files }: SeasonEpisodes
   ].toSorted((a, b) => a.at - b.at);
   return (
     <div className="space-y-2">
-      {error && <ErrorNote>{messageOf(error)}</ErrorNote>}
+      {/* TMDB need not list specials at all, so their files are shown without a complaint. */}
+      {error && season && <ErrorNote>{messageOf(error)}</ErrorNote>}
       {rows.length > 0 && <ul className="space-y-2">{rows.map(({ row }) => row)}</ul>}
       {rows.length === 0 && (
         <EmptyNote>
