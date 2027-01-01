@@ -609,7 +609,19 @@ func (m *Manager) did(lv *live, action, detail string, err error) {
 	m.didMeta(lv.meta, action, detail, err)
 }
 
+// didPost is did for work on one channel message.
+func (m *Manager) didPost(lv *live, action, detail string, post actlog.Post, err error) {
+	if lv == nil {
+		return
+	}
+	m.noteMeta(lv.meta, action, detail, post, err)
+}
+
 func (m *Manager) didMeta(meta Meta, action, detail string, err error) {
+	m.noteMeta(meta, action, detail, actlog.Post{}, err)
+}
+
+func (m *Manager) noteMeta(meta Meta, action, detail string, post actlog.Post, err error) {
 	if m == nil || m.journal == nil || meta.UserID == 0 {
 		return
 	}
@@ -617,7 +629,7 @@ func (m *Manager) didMeta(meta Meta, action, detail string, err error) {
 	if name == "" {
 		name = meta.Phone
 	}
-	m.journal.Note("account", meta.UserID, name, action, detail, err)
+	m.journal.NotePost("account", meta.UserID, name, action, detail, post, err)
 }
 
 func (m *Manager) call(ctx context.Context, lv *live, fn func(context.Context, *tg.Client) (any, error)) (any, error) {

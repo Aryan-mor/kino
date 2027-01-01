@@ -114,8 +114,10 @@ type Pool struct {
 	next        int
 	log         *slog.Logger
 	journal     actlog.Journal
-	playing     func() bool
-	start       func(context.Context)
+	// library is the id of the library channel, for the links of the journal.
+	library int64
+	playing func() bool
+	start   func(context.Context)
 	// denied remembers, per other channel, the bots that could not post there and until when.
 	denied map[int64]map[int64]time.Time
 }
@@ -451,7 +453,7 @@ func (p *Pool) React(ctx context.Context, messageID int, emoji string) error {
 func (p *Pool) Repost(ctx context.Context, botID int64, sourceID int, caption string) (int, error) {
 	var id int
 	if botID == 0 {
-		err := p.callDid(ctx, 0, botAPIGap, "repost", fmt.Sprintf("message %d", sourceID), func(w worker) error {
+		err := p.callPost(ctx, 0, botAPIGap, "repost", sourceID, func(w worker) error {
 			b, ok := w.(*bot)
 			if !ok {
 				return errors.New("this worker cannot repost")
@@ -467,14 +469,14 @@ func (p *Pool) Repost(ctx context.Context, botID int64, sourceID int, caption st
 		id, err = b.repostDocument(ctx, sourceID, caption)
 		return err
 	})
-	p.didID(botID, "repost", fmt.Sprintf("message %d", sourceID), err)
+	p.didPost(botID, "repost", sourceID, err)
 	return id, err
 }
 
 // EditCaption replaces the caption of a post this bot sent.
 func (p *Pool) EditCaption(ctx context.Context, botID int64, messageID int, caption string) error {
 	err := p.callOn(ctx, botID, func(b *bot) error { return b.editCaption(ctx, messageID, caption) })
-	p.didID(botID, "edit caption", fmt.Sprintf("message %d", messageID), err)
+	p.didPost(botID, "edit caption", messageID, err)
 	return err
 }
 
@@ -509,7 +511,7 @@ func (p *Pool) CopyMessage(ctx context.Context, botID int64, messageID int, chan
 		id, err = b.forwardTo(ctx, messageID, ch, 0)
 		return err
 	})
-	p.didID(botID, "copy message", fmt.Sprintf("message %d", messageID), err)
+	p.didPost(botID, "copy message", messageID, err)
 	return id, err
 }
 
@@ -519,10 +521,10 @@ func (p *Pool) CopyMessage(ctx context.Context, botID int64, messageID int, chan
 // own flood wait. replyTo, when set, is a message already in channelID that this copy answers.
 func (p *Pool) CopyToMirror(ctx context.Context, messageID int, channelID int64, replyTo int) (int, error) {
 	var id int
-	err := p.inMirror(ctx, channelID, messageID, "copy message", fmt.Sprintf("message %d", messageID), func(b *bot, ch *tg.Channel) (err error) {
+	err := p.callPost(ctx, messageID, botAPIGap, "copy message", messageID, p.onMirror(ctx, channelID, func(b *bot, ch *tg.Channel) (err error) {
 		id, err = b.forwardTo(ctx, messageID, ch, replyTo)
 		return err
-	})
+	}))
 	return id, err
 }
 
@@ -720,26 +722,50 @@ func (p *Pool) Thumbnail(ctx context.Context, messageID int) ([]byte, error) {
 
 // callDid runs fn on a bot and records which bot did the work.
 func (p *Pool) callDid(ctx context.Context, messageID int, gap time.Duration, action, detail string, fn func(worker) error) error {
+	return p.callNoted(ctx, messageID, gap, action, detail, actlog.Post{}, fn)
+}
+
+// callPost is callDid for work on one post of the library channel.
+func (p *Pool) callPost(ctx context.Context, messageID int, gap time.Duration, action string, post int, fn func(worker) error) error {
+	return p.callNoted(ctx, messageID, gap, action, postDetail(post), p.libraryPost(post), fn)
+}
+
+func (p *Pool) callNoted(ctx context.Context, messageID int, gap time.Duration, action, detail string, post actlog.Post, fn func(worker) error) error {
 	var who worker
 	err := p.callGap(ctx, messageID, gap, func(w worker) error {
 		who = w
 		return fn(w)
 	})
 	if who != nil {
-		p.did(who, action, detail, err)
+		p.did(who, action, detail, post, err)
 	}
 	return err
 }
 
-func (p *Pool) did(w worker, action, detail string, err error) {
+func postDetail(messageID int) string { return fmt.Sprintf("message %d", messageID) }
+
+func (p *Pool) libraryPost(messageID int) actlog.Post {
+	return actlog.Post{ChannelID: p.library, MessageID: messageID}
+}
+
+func (p *Pool) did(w worker, action, detail string, post actlog.Post, err error) {
 	if p == nil || p.journal == nil || w == nil {
 		return
 	}
 	st := w.status()
-	p.journal.Note("bot", st.ID, st.Username, action, detail, err)
+	p.journal.NotePost("bot", st.ID, st.Username, action, detail, post, err)
 }
 
 func (p *Pool) didID(id int64, action, detail string, err error) {
+	p.noteID(id, action, detail, actlog.Post{}, err)
+}
+
+// didPost records what a bot did with one post of the library channel.
+func (p *Pool) didPost(id int64, action string, messageID int, err error) {
+	p.noteID(id, action, postDetail(messageID), p.libraryPost(messageID), err)
+}
+
+func (p *Pool) noteID(id int64, action, detail string, post actlog.Post, err error) {
 	if p == nil || p.journal == nil || id == 0 {
 		return
 	}
@@ -747,7 +773,7 @@ func (p *Pool) didID(id int64, action, detail string, err error) {
 	if b, findErr := p.findBot(id); findErr == nil {
 		name = b.status().Username
 	}
-	p.journal.Note("bot", id, name, action, detail, err)
+	p.journal.NotePost("bot", id, name, action, detail, post, err)
 }
 
 // call runs fn on a free bot and retries on another bot when Telegram refuses.

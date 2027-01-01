@@ -90,6 +90,7 @@ func New(o Options) (*Pool, error) {
 		workers = append(workers, b)
 	}
 	p := newPool(workers, o.Concurrency, o.Log)
+	p.library = o.ChannelID
 	p.start = func(ctx context.Context) {
 		go func() {
 			for _, b := range bots {
