@@ -89,6 +89,18 @@ const seasonSchema = z.object({
   requested: flag,
 });
 
+/** Episodes of a season that the library lacks. */
+export const missingSchema = z.object({
+  items: list(
+    z.object({
+      number: z.number(),
+      name: text,
+      /** False for an episode that did not come out yet. */
+      aired: flag,
+    }),
+  ),
+});
+
 /** What can be requested of a show. `requested` tells whether there is a request for it. */
 export const seasonsSchema = z.object({
   items: list(seasonSchema),
@@ -98,6 +110,7 @@ export const seasonsSchema = z.object({
 
 export type TelegramFile = z.infer<typeof filesSchema>["items"][number];
 export type Season = z.infer<typeof seasonSchema>;
+export type MissingEpisode = z.infer<typeof missingSchema>["items"][number];
 export type Seasons = z.infer<typeof seasonsSchema>;
 export type Episode = z.infer<typeof episodeSchema>;
 export type RequestStatus = z.infer<typeof status>;

@@ -81,7 +81,7 @@ const FileActions = ({ id, name, deletable }: LibraryFile) => {
   );
 };
 
-const FileRow = ({ file }: { file: LibraryFile }) => {
+export const FileRow = ({ file }: { file: LibraryFile }) => {
   const { name, season, episode, quality, size, seconds, addedAt, deletable } = file;
   return (
     <li className="flex flex-wrap items-start gap-3 rounded-lg border p-3">

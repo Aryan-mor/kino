@@ -6,12 +6,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { messageOf } from "@/hooks/use-action";
 import { t } from "@/lib/i18n";
 import { FutureOption } from "./future-option";
-import { FileList } from "./library-files";
 import { useLibraryFiles, useRequestOf, useSeasons } from "./queries";
 import { RequestButton } from "./request-button";
 import { RequestStatusBadge } from "./request-status";
 import type { LibraryFile, MediaRequest, Season, TitleRef } from "./schema";
 import { SeasonDialog } from "./season-dialog";
+import { SeasonEpisodes } from "./season-episodes";
 
 /** Whether asking for a season changes anything. */
 const canAsk = ({ number, requested }: Season, request?: MediaRequest) =>
@@ -71,11 +71,7 @@ const SeasonRow = ({ show, number, season, files, request, open }: SeasonRowProp
       {season && <SeasonState show={show} season={season} request={request} />}
     </div>
     <CollapsibleContent className="border-t p-3">
-      {files.length > 0 ? (
-        <FileList files={files} />
-      ) : (
-        <EmptyNote>{t("No episode of this season is in the library yet.")}</EmptyNote>
-      )}
+      <SeasonEpisodes tmdbId={show.tmdbId} number={number} season={season} files={files} />
     </CollapsibleContent>
   </Collapsible>
 );
