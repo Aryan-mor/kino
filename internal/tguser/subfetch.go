@@ -1,11 +1,13 @@
 package tguser
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
 	"github.com/gotd/td/tg"
 
+	"github.com/Aryan-mor/kino/internal/actlog"
 	"github.com/Aryan-mor/kino/internal/media"
 )
 
@@ -69,20 +71,41 @@ func (m *Manager) DownloadMessage(ctx context.Context, ref SourceRef, messageID 
 			buf = buf[:doc.Size]
 		}
 		lv.clock.hold(historyGap)
-		return downloaded{name, buf}, nil
+		return downloaded{name, buf, peer.ChannelID, channelUsername(res, peer.ChannelID)}, nil
 	})
+	post := actlog.Post{ChannelID: ref.ChannelID, Username: ref.Username, MessageID: messageID}
 	if err != nil {
-		m.did(lv, "subtitle", fmt.Sprintf("%d", messageID), err)
+		m.didPost(lv, "subtitle", fmt.Sprintf("%d", messageID), post, err)
 		return "", nil, err
 	}
 	got, _ := val.(downloaded)
-	m.did(lv, "subtitle", fmt.Sprintf("%d · %d", messageID, len(got.data)), nil)
+	// A ref that names the channel only by its username learns the id from the read.
+	post.ChannelID = got.channelID
+	// A search hit names no username, and only with one can a non-member open a public post.
+	post.Username = cmp.Or(got.username, ref.Username)
+	m.didPost(lv, "subtitle", fmt.Sprintf("%d · %d", messageID, len(got.data)), post, nil)
 	return got.name, got.data, nil
 }
 
 type downloaded struct {
-	name string
-	data []byte
+	name      string
+	data      []byte
+	channelID int64
+	username  string
+}
+
+// channelUsername is the public name Telegram sent with a channel's messages, or "".
+func channelUsername(res tg.MessagesMessagesClass, channelID int64) string {
+	found, ok := res.AsModified()
+	if !ok {
+		return ""
+	}
+	for _, raw := range found.GetChats() {
+		if channel, ok := raw.(*tg.Channel); ok && channel.ID == channelID {
+			return channel.Username
+		}
+	}
+	return ""
 }
 
 func messageDocument(msg *tg.Message) (*tg.Document, string) {

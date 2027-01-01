@@ -22,6 +22,14 @@ it("links a private channel or group by its -100 id", () => {
   expect(telegramLink({ username: "", channelId: 1234567890 })).toBe("https://t.me/c/1234567890/1");
 });
 
+it("opens one message of a channel", () => {
+  expect(telegramLink({ channelId: 1234567890, messageId: 42 })).toBe(
+    "https://t.me/c/1234567890/42",
+  );
+  expect(telegramLink({ username: "kino_news", messageId: 42 })).toBe("https://t.me/kino_news/42");
+  expect(telegramLink({ username: "+AbCdEf123", messageId: 42 })).toBe("https://t.me/+AbCdEf123");
+});
+
 it("gives nothing for empty or wrong input", () => {
   expect(telegramLink({})).toBeNull();
   expect(telegramLink({ username: "  ", id: 0 })).toBeNull();

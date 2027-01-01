@@ -109,8 +109,28 @@ export const reads = {
   "/panel/discover": discover,
 };
 
-/** Answers a path such as "/panel/shows/4/seasons". */
+/** The first two episodes are here, and the last two did not air yet. */
+const lacking = () => ({
+  items: [3, 4, 5, 6, 7, 8].map((number) => ({
+    number,
+    name: `Sample Episode ${number}`,
+    aired: number <= 6,
+  })),
+});
+
+/** The first season lacks some, to show the episodes that are missing. */
+const episodesHere = (number, made) => {
+  if (number === 1) {
+    return 2;
+  }
+  return made?.seasons.includes(number) ? 8 : 0;
+};
+
+/** Answers a path such as "/panel/shows/4/seasons", or one season of it. */
 export const seasonsFor = (pathname) => {
+  if (/^\/panel\/shows\/\d+\/seasons\/\d+$/.test(pathname)) {
+    return lacking;
+  }
   const [, id] = /^\/panel\/shows\/(\d+)\/seasons$/.exec(pathname) ?? [];
   if (!id) {
     return undefined;
@@ -120,7 +140,7 @@ export const seasonsFor = (pathname) => {
     const items = [1, 2, 3].map((number) => ({
       number,
       episodes: 8,
-      have: made?.seasons.includes(number) ? 8 : 0,
+      have: episodesHere(number, made),
       requested: made?.seasons.includes(number) ?? false,
     }));
     return { items, requested: made !== undefined, future: made?.future ?? false };

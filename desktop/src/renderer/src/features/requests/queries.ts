@@ -5,6 +5,7 @@ import { ask, read } from "@/lib/service";
 import {
   discoverSchema,
   libraryFilesSchema,
+  missingSchema,
   requestsSchema,
   seasonsSchema,
   type MediaType,
@@ -85,6 +86,15 @@ export const useSeasons = (tmdbId: number) =>
     queryFn: () => read(`/panel/shows/${tmdbId}/seasons`, seasonsSchema),
     gcTime: 0,
     // Episodes arrive while a season is open.
+    refetchInterval: 30_000,
+  });
+
+/** The episodes of a season that are not here. Nothing is asked for a season that has them all. */
+export const useMissingEpisodes = (tmdbId: number, season: number, wanted: boolean) =>
+  useQuery({
+    queryKey: [...REQUESTS_KEY, "seasons", tmdbId, season],
+    queryFn: () => read(`/panel/shows/${tmdbId}/seasons/${season}`, missingSchema),
+    enabled: wanted,
     refetchInterval: 30_000,
   });
 

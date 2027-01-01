@@ -455,6 +455,8 @@ const events = () =>
     at: now() - index * 45,
     action: index % 3 === 0 ? "forward" : "edit caption",
     detail: `message ${1000 + index}`,
+    channel_id: 1234567890,
+    message_id: 1000 + index,
     ok: index !== 4,
     error: index === 4 ? "FLOOD_WAIT (23)" : undefined,
     kind: index % 2 === 0 ? "bot" : "account",

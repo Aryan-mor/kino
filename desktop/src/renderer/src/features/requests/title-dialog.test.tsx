@@ -14,6 +14,8 @@ const DISCOVER = "GET /panel/discover";
 const READ_FILES = "POST /panel/explore/files";
 const SAVE_FAVORITE = "POST /panel/explore/favorite";
 const SEASONS = "GET /panel/shows/5/seasons";
+const SEASON_ONE = "GET /panel/shows/5/seasons/1";
+const SPECIALS = "GET /panel/shows/5/seasons/0";
 const DELETE_FILE = `DELETE /panel/explore/files/${ID}`;
 
 const file = {
@@ -297,6 +299,57 @@ it("plays an episode, also of a season TMDB does not list", async () => {
   await click("Play Show.S00E01.mkv");
 
   expect(playFile).toHaveBeenCalledWith(OTHER_ID);
+});
+
+it("lists the episodes a season lacks, in order with those it has", async () => {
+  show({
+    found: [series],
+    files: [{ ...episode(1), episode: 2 }],
+    seasons: [{ number: 1, episodes: 3, have: 1, requested: false }],
+    routes: {
+      [SEASON_ONE]: () => ({
+        body: {
+          items: [
+            { number: 1, name: "Pilot", aired: true },
+            // Already among the files, which are read on their own.
+            { number: 2, name: "Second", aired: true },
+            { number: 3, name: "Finale", aired: false },
+          ],
+        },
+      }),
+    },
+  });
+
+  await search();
+  await click("Seasons of Long Show");
+  const dialog = await screen.findByRole("dialog");
+
+  expect(await within(dialog).findByText("Pilot")).toBeDefined();
+  const rows = within(dialog)
+    .getAllByRole("listitem")
+    .map((row) => row.textContent);
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toMatch(/S01E01.*Pilot.*Missing/);
+  expect(rows[1]).toMatch(/Show\.S01E01\.mkv/);
+  expect(rows[2]).toMatch(/S01E03.*Finale.*Not aired yet/);
+  expect(within(dialog).queryByText("Second")).toBeNull();
+});
+
+it("lists the specials a show lacks", async () => {
+  show({
+    found: [series],
+    files: [episode(0)],
+    routes: {
+      [SPECIALS]: () => ({
+        body: { items: [{ number: 2, name: "Behind the Scenes", aired: true }] },
+      }),
+    },
+  });
+
+  await search();
+  await click("Seasons of Long Show");
+
+  expect(await screen.findByText("Behind the Scenes")).toBeDefined();
 });
 
 it("asks again for a season whose episodes were removed", async () => {

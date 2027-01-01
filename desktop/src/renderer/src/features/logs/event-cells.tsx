@@ -1,3 +1,4 @@
+import { TelegramLink } from "@/components/telegram-link";
 import { TableCell } from "@/components/ui/table";
 import { ago, dateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -23,8 +24,19 @@ export const EventCells = ({ event }: { event: LogEvent }) => (
   <>
     <WhenCell at={event.at} />
     <TableCell>{event.action}</TableCell>
-    <TableCell className="max-w-xs truncate" title={event.detail}>
-      {event.detail}
+    <TableCell className="max-w-xs">
+      <div className="flex items-center gap-1">
+        <span className="truncate" title={event.detail}>
+          {event.detail}
+        </span>
+        {event.messageId > 0 && (
+          <TelegramLink
+            username={event.username}
+            channelId={event.channelId}
+            messageId={event.messageId}
+          />
+        )}
+      </div>
     </TableCell>
     <TableCell
       className={cn("whitespace-normal", event.ok ? "text-muted-foreground" : "text-destructive")}

@@ -37,6 +37,7 @@ func (p *Panel) Mount(mux *http.ServeMux, prefix string, guard func(http.Handler
 	mux.HandleFunc("POST "+prefix+"/movies/{tmdb}/another", guard(p.handleAnother))
 	mux.HandleFunc("GET "+prefix+"/discover", guard(p.handleDiscover))
 	mux.HandleFunc("GET "+prefix+"/shows/{tmdb}/seasons", guard(p.handleSeasons))
+	mux.HandleFunc("GET "+prefix+"/shows/{tmdb}/seasons/{number}", guard(p.handleEpisodes))
 }
 
 func (p *Panel) fail(w http.ResponseWriter, err error) {

@@ -10,6 +10,11 @@ const eventSchema = z.object({
   detail: text,
   ok: flag,
   error: text,
+  /** The message the action was about, zero when it names none. */
+  messageId: number,
+  channelId: number,
+  /** The public name of its channel, empty for a private one. */
+  username: text,
 });
 
 const feedEventSchema = eventSchema.extend({ kind: text, actorId: number, name: text });
