@@ -36,7 +36,7 @@ export const SeasonEpisodes = ({ tmdbId, number, season, files }: SeasonEpisodes
   const lacking = season ? season.have < season.episodes : number === 0;
   const { data, error, isLoading } = useMissingEpisodes(tmdbId, number, lacking);
   // The files are read on their own, so one may have just arrived.
-  // An answer from before the season was complete stays in the cache.
+  // An answer from before the season was complete stays in the cache, and so does an error.
   const missing = ((lacking ? data?.items : undefined) ?? []).filter(
     (item) => !files.some(({ episode }) => episode === item.number),
   );
@@ -49,7 +49,7 @@ export const SeasonEpisodes = ({ tmdbId, number, season, files }: SeasonEpisodes
   ].toSorted((a, b) => a.at - b.at);
   return (
     <div className="space-y-2">
-      {error && <ErrorNote>{messageOf(error)}</ErrorNote>}
+      {lacking && error && <ErrorNote>{messageOf(error)}</ErrorNote>}
       {rows.length > 0 && <ul className="space-y-2">{rows.map(({ row }) => row)}</ul>}
       {rows.length === 0 && (
         <EmptyNote>
