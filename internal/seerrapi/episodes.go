@@ -1,6 +1,7 @@
 package seerrapi
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/Aryan-mor/kino/internal/jfapi"
@@ -26,6 +27,11 @@ func (p *Panel) handleEpisodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	season, err := p.Service.o.Titles.Season(r.Context(), id, number)
+	// TMDB need not list specials at all, and then none of them is known to be missing.
+	if number == 0 && errors.Is(err, tmdb.ErrNotFound) {
+		writeJSON(w, http.StatusOK, map[string]any{"items": []missingView{}})
+		return
+	}
 	if err != nil {
 		p.fail(w, fromTMDB(err))
 		return

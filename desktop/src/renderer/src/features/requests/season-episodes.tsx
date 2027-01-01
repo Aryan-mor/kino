@@ -49,8 +49,7 @@ export const SeasonEpisodes = ({ tmdbId, number, season, files }: SeasonEpisodes
   ].toSorted((a, b) => a.at - b.at);
   return (
     <div className="space-y-2">
-      {/* TMDB need not list specials at all, so their files are shown without a complaint. */}
-      {error && season && <ErrorNote>{messageOf(error)}</ErrorNote>}
+      {error && <ErrorNote>{messageOf(error)}</ErrorNote>}
       {rows.length > 0 && <ul className="space-y-2">{rows.map(({ row }) => row)}</ul>}
       {rows.length === 0 && (
         <EmptyNote>

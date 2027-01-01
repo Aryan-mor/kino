@@ -17,6 +17,11 @@ func TestPanelListsTheEpisodesASeasonLacks(t *testing.T) {
 		t.Errorf("items = %+v, want %+v", got.Items, want)
 	}
 	f.anonymous().do(http.StatusNotFound, http.MethodGet, "/panel/shows/700/seasons/9", "", nil)
+	// TMDB lists no specials here, which is not a fault.
+	f.anonymous().get("/panel/shows/700/seasons/0", &got)
+	if len(got.Items) != 0 {
+		t.Errorf("specials = %+v", got.Items)
+	}
 }
 
 // A file numbered on from the season before leaves nothing to call missing.
