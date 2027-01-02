@@ -42,10 +42,17 @@ func SubtitleFor(video, next tguser.Post) bool {
 	if next.ReplyTo == video.ID {
 		return true
 	}
-	want := naming.Parse(video.Name, video.Caption)
 	got := naming.Parse(next.Name, "")
-	return want.Title != "" && strings.EqualFold(want.Title, got.Title) &&
-		want.Episode == got.Episode && want.Season == got.Season && want.Number == got.Number
+	// A caption can spell out a title both file names shorten, while a subtitle is named after
+	// the file, so the bare video name counts too.
+	for _, caption := range []string{video.Caption, ""} {
+		want := naming.Parse(video.Name, caption)
+		if want.Title != "" && strings.EqualFold(want.Title, got.Title) &&
+			want.Episode == got.Episode && want.Season == got.Season && want.Number == got.Number {
+			return true
+		}
+	}
+	return false
 }
 
 // subsBelow maps a video message id to the subtitle document posted immediately under it.
