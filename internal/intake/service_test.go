@@ -1018,3 +1018,37 @@ func TestRejectionIsReportedAndRefused(t *testing.T) {
 		t.Fatalf("refused = %v %v, told %v", no, err, told)
 	}
 }
+
+// A file turned down before the parser read initials is tried again, although the earlier
+// second pass over rejected files is already done.
+func TestRejectedInitialsTitleIsTriedAgain(t *testing.T) {
+	w := newWorld()
+	note := "🎬 How I Met Your Mother\n\nفصل S03 قسمت E09"
+	raw := sign.WithHeader(sign.StatusRejected, "unidentified", "", note)
+	w.put(film(10, 1000, "H.I.M.Y.M.2005.S03E09.1080p.WEB-DL.mkv", raw))
+	svc := newInstall(t, w, 11, newKey(t))
+	svc.Identify = func(_ context.Context, title string, _ int, episode bool) (int, string, bool, error) {
+		if episode && title == "How I Met Your Mother" {
+			return 1100, "tt0460649", true, nil
+		}
+		return 0, "", false, nil
+	}
+	if err := svc.Cat.SetStateValue(context.Background(), "inbox.reparse_named", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Cat.SetInbox(context.Background(), 10, "rejected", 0, 1000); err != nil {
+		t.Fatal(err)
+	}
+	passes(t, 2, svc)
+	all := posts(w)
+	if len(all) != 1 {
+		t.Fatalf("signed posts = %d, raw = %q", len(all), caption(w, 10))
+	}
+	meta, ok := sign.ParseCaption(all[0].File.Caption)
+	if !ok || meta.TMDB != 1100 || meta.Season != 3 || meta.Episode != 9 {
+		t.Fatalf("meta = %+v ok=%v", meta, ok)
+	}
+	if !strings.Contains(all[0].File.Caption, "How I Met Your Mother (2005)") {
+		t.Fatalf("head = %q", all[0].File.Caption)
+	}
+}
