@@ -398,3 +398,28 @@ func TestTrackLangs(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// A release can shorten the show to initials while the caption names it in full.
+func TestCaptionSpellsOutATitleShortenedToInitials(t *testing.T) {
+	caption := "🎬 How I Met Your Mother\n\n1080p x265 10bit Silence\n\nفصل S03 قسمت E09\n🤖 @Megamovibot"
+	for _, name := range []string{
+		"H.I.M.Y.M.2005.S03E09.1080p.AMZN.WEB-DL.x265.Silence.AD.mkv",
+		"How.I.M.Y.M.2005.S03E09.1080p.BluRay.x265.Silence.AlphaDL.mkv",
+	} {
+		p := Parse(name, caption)
+		if p.Title != "How I Met Your Mother" || p.Year != 2005 || p.Season != 3 || p.Number != 9 {
+			t.Fatalf("%s: parsed %+v", name, p)
+		}
+	}
+	// A caption line that does not spell the initials out is not the title, and one shortened
+	// word is not enough to call a title shortened.
+	for name, note := range map[string]string{
+		"S.W.A.T.2017.S01E01.mkv":   "Watch It Here",
+		"H.I.M.Y.M.2005.S03E09.mkv": "How I Met Your Father",
+		"Vitamin.C.2005.mkv":        "Vitamin Channel",
+	} {
+		if p := Parse(name, note); p.Title != Parse(name, "").Title {
+			t.Fatalf("%s: caption %q replaced the title with %q", name, note, p.Title)
+		}
+	}
+}

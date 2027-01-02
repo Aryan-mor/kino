@@ -117,7 +117,7 @@ func Parse(fileName, caption string) Parsed {
 			p.Season = cs
 		}
 	}
-	if title := captionTitle(caption); title != "" && (WeakTitle(p.Title) || !hasLatin(p.Title)) {
+	if title := captionTitle(caption); title != "" && (WeakTitle(p.Title) || !hasLatin(p.Title) || abbreviates(p.Title, title)) {
 		p.Title = title
 	}
 	if p.Label == "" {
@@ -877,6 +877,28 @@ func latinTitle(s string) bool {
 		}
 	}
 	return letters >= 4 && strings.Contains(s, " ")
+}
+
+// abbreviates reports a title shortened to initials, as "How I M Y M" is of "How I Met Your
+// Mother": every word is the full word or its first letter. One shortened word is not enough,
+// so that "Vitamin C" stays what it says.
+func abbreviates(short, full string) bool {
+	words, whole := strings.Fields(strings.ToLower(short)), strings.Fields(strings.ToLower(full))
+	if len(words) != len(whole) {
+		return false
+	}
+	shortened := 0
+	for i, word := range words {
+		if word == whole[i] {
+			continue
+		}
+		first, _ := utf8.DecodeRuneInString(whole[i])
+		if word != string(first) {
+			return false
+		}
+		shortened++
+	}
+	return shortened >= 2
 }
 
 // WeakTitle reports a name that is not a show or a film: too short, or a uuid.

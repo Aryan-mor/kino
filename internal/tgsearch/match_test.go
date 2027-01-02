@@ -49,6 +49,15 @@ func TestMatchTitleAcceptsTheFullTitleYearAndIMDb(t *testing.T) {
 	}
 }
 
+// A file name can shorten the show to initials while its caption names it in full.
+func TestMatchTitleReadsInitialsThroughTheCaption(t *testing.T) {
+	q := Query{Title: "How I Met Your Mother", Year: 2005}
+	hit := tguser.SearchHit{Name: "H.I.M.Y.M.2005.S01E01.1080p.mkv", Caption: "🎬 How I Met Your Mother"}
+	if ok, why := MatchTitle(q, hit); !ok {
+		t.Fatal(why)
+	}
+}
+
 func TestSearchTextsPreferThePartAfterTheColon(t *testing.T) {
 	got := searchTexts(spider())
 	if len(got) < 3 || got[0] != "tt22084616" || got[1] != "Spider-Man: Brand New Day" {

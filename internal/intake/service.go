@@ -51,10 +51,10 @@ const (
 	// file, so the pass that first saw it moved on, and later passes have to look back for it.
 	hintLookback = batchSize
 	// reparseKey is set once the rejected files have been given one more pass after the
-	// parser learned to read the lookup hashtag, and the title lookup to use the year.
-	// reparseAtKey is how far that walk got.
-	reparseKey   = "inbox.reparse_named"
-	reparseAtKey = "inbox.reparse_named_at"
+	// parser learned to read a title shortened to initials. reparseAtKey is how far that walk got.
+	// A new pass needs a new pair of keys.
+	reparseKey   = "inbox.reparse_initials"
+	reparseAtKey = "inbox.reparse_initials_at"
 	// claimFor is how long a claim is held before another installation may take the file.
 	claimFor = 2 * time.Hour
 	// claimSettle is how long Claim waits before it reads its own claim back.
